@@ -1,0 +1,2666 @@
+package com.example.ui.screens
+
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.util.Rational
+import android.view.LayoutInflater
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.example.R
+import com.example.data.OfflineFileDiagnostics
+import com.example.i18n.AppStrings
+import com.example.model.ActiveDownload
+import com.example.model.AnimeItem
+import com.example.model.ContentSanitizer
+import com.example.model.DownloadStatus
+import com.example.model.DownloadedEpisode
+import com.example.model.Episode
+import com.example.model.VideoSource
+import com.example.model.WatchHistoryItem
+import com.example.ui.components.GradientButton
+import com.example.ui.components.PosterCard
+import com.example.ui.theme.BrandGradientBrush
+import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.GalaxyBorder
+import com.example.ui.theme.GalaxySurface
+import com.example.ui.theme.GalaxySurfaceVariant
+import com.example.ui.theme.LavenderMuted
+import com.example.ui.theme.MidnightBg
+import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonPurple
+import com.example.ui.theme.SakuraPink
+import com.example.ui.theme.StarlightWhite
+import com.example.util.DeviceCapabilityDetector
+import com.example.util.LinkTestResult
+import com.example.util.NetworkRangeChecker
+import com.example.util.NetworkStatus
+import kotlinx.coroutines.delay
+import java.io.File
+import java.util.Locale
+
+internal enum class PlayerUiState {
+    IDLE, LOADING, READY, PLAYING, PAUSED, BUFFERING, ERROR
+}
+
+private val EpisodeChipShape = RoundedCornerShape(12.dp)
+private val WatchedEpisodeChipBg = GalaxySurfaceVariant.copy(alpha = 0.45f)
+private val PlayerGradientScrim = Brush.verticalGradient(
+    listOf(
+        MidnightBg.copy(alpha = 0.72f),
+        Color.Transparent,
+        MidnightBg.copy(alpha = 0.84f)
+    )
+)
+private val PosterFallbackRadial = Brush.radialGradient(
+    listOf(NeonPurple.copy(alpha = 0.45f), MidnightBg)
+)
+
+@kotlin.OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(UnstableApi::class)
+@Composable
+fun VideoPlayerScreen(
+    anime: AnimeItem,
+    episode: Episode,
+    allEpisodesBySeason: Map<String, List<Episode>>,
+    watchHistory: List<WatchHistoryItem>,
+    downloadedEpisodes: List<DownloadedEpisode>,
+    activeDownloads: Map<String, ActiveDownload>,
+    relatedAnime: List<AnimeItem>,
+    initialResumeSec: Long,
+    networkStatus: NetworkStatus,
+    isInPipMode: Boolean,
+    developerDebugMode: Boolean,
+    strings: AppStrings,
+    onBack: () -> Unit,
+    onSelectEpisode: (Episode) -> Unit,
+    onSelectGenre: (String) -> Unit,
+    onOpenRelatedAnime: (String) -> Unit,
+    onDownloadEpisode: (seasonName: String, episode: Episode, source: VideoSource) -> Unit,
+    onCancelDownload: (episodeId: String) -> Unit,
+    onInspectOfflineFile: (DownloadedEpisode?) -> OfflineFileDiagnostics,
+    onRemoveDamagedDownload: (DownloadedEpisode) -> Unit,
+    onOpenInBrowser: (String) -> Unit,
+    onShowToast: (String) -> Unit,
+    onSaveProgress: (episode: Episode, progressSec: Long, durationSec: Long) -> Unit,
+    onAutoDownloadNext: (nextEpisode: Episode?) -> Unit,
+    onReportBrokenLink: (sourceUrl: String, reason: String) -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val view = LocalView.current
+
+    val defaultSource = remember(episode.id, networkStatus.isSlowConnection) {
+        pickInitialSource(episode.sources, networkStatus.isSlowConnection)
+    }
+
+    var selectedSource by remember(episode.id) { mutableStateOf(defaultSource) }
+    var forceEmbedFallback by remember(episode.id, selectedSource.url) { mutableStateOf(false) }
+    var bypassOfflineForEpisode by remember(episode.id) { mutableStateOf(false) }
+    var damagedDownloadNotice by remember(episode.id) { mutableStateOf(false) }
+    var playerRecreateNonce by remember(episode.id, selectedSource.url) { mutableIntStateOf(0) }
+    var recreateRetryAttempt by remember(episode.id, selectedSource.url) { mutableIntStateOf(0) }
+    var overrideResumeMs by remember(episode.id) { mutableLongStateOf(-1L) }
+    var overrideAutoPlay by remember(episode.id) { mutableStateOf(true) }
+
+    var isFullscreen by rememberSaveable { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var reportReason by remember { mutableStateOf("") }
+    var expandDescription by rememberSaveable(anime.id) { mutableStateOf(false) }
+    var showDownloadQualityDialog by remember { mutableStateOf(false) }
+    var localDebugToggle by rememberSaveable { mutableStateOf(false) }
+    val showDebugOverlay = developerDebugMode || localDebugToggle
+
+    var linkCheckResult by remember(episode.id, selectedSource.url) { mutableStateOf<LinkTestResult?>(null) }
+
+    val sortedSeasons = remember(anime.seasons) { anime.seasons.sortedBy { it.order } }
+    var activeSeasonId by remember(episode.id, sortedSeasons) {
+        mutableStateOf(
+            episode.seasonId.ifBlank { sortedSeasons.firstOrNull()?.id.orEmpty() }
+        )
+    }
+    val displayedSeasonEpisodes = remember(allEpisodesBySeason, activeSeasonId) {
+        allEpisodesBySeason[activeSeasonId].orEmpty()
+            .sortedWith(compareBy<Episode> { it.order }.thenBy { it.createdAt })
+    }
+    val playingSeasonEpisodes = remember(allEpisodesBySeason, episode.seasonId) {
+        allEpisodesBySeason[episode.seasonId].orEmpty()
+            .sortedWith(compareBy<Episode> { it.order }.thenBy { it.createdAt })
+    }
+
+    val currentIndex = remember(episode.id, playingSeasonEpisodes) {
+        playingSeasonEpisodes.indexOfFirst { it.id == episode.id }
+    }
+    val prevEpisode = if (currentIndex > 0) playingSeasonEpisodes[currentIndex - 1] else null
+    val nextEpisode = if (currentIndex in 0 until playingSeasonEpisodes.lastIndex) playingSeasonEpisodes[currentIndex + 1] else null
+
+    val historyByEpisode = remember(watchHistory) { watchHistory.associateBy { it.episodeId } }
+    val downloadedEntry = remember(downloadedEpisodes, episode.id) {
+        downloadedEpisodes.firstOrNull { it.episodeId == episode.id }
+    }
+    val currentActiveDownload = activeDownloads[episode.id]
+    val activeSeasonName = sortedSeasons.firstOrNull { it.id == episode.seasonId }?.name ?: "Season 1"
+
+    // Resolve offline local file first; verify integrity with MediaMetadataRetriever before using
+    val offlineFileDiag = remember(downloadedEntry?.filePath, bypassOfflineForEpisode) {
+        if (!bypassOfflineForEpisode && downloadedEntry != null) {
+            onInspectOfflineFile(downloadedEntry)
+        } else {
+            null
+        }
+    }
+
+    LaunchedEffect(downloadedEntry?.episodeId, offlineFileDiag) {
+        if (downloadedEntry != null && offlineFileDiag != null && !offlineFileDiag.isPlayable) {
+            damagedDownloadNotice = true
+            onRemoveDamagedDownload(downloadedEntry)
+        }
+    }
+
+    val isUsingOfflineFile = !bypassOfflineForEpisode &&
+        downloadedEntry != null &&
+        offlineFileDiag?.isPlayable == true &&
+        File(downloadedEntry.filePath).exists()
+
+    val effectiveUrl = when {
+        isUsingOfflineFile -> Uri.fromFile(File(downloadedEntry!!.filePath)).toString()
+        else -> selectedSource.url.trim()
+    }
+    val effectiveMimeType = when {
+        isUsingOfflineFile -> downloadedEntry!!.mimeType
+        else -> ContentSanitizer.detectMimeType(effectiveUrl)
+    }
+    val effectiveType = when {
+        isUsingOfflineFile -> "direct"
+        forceEmbedFallback -> "embed"
+        else -> ContentSanitizer.detectSourceType(selectedSource.url, selectedSource.type)
+    }
+
+    // Check Range/206 + CORS headers on remote direct HTTP links
+    LaunchedEffect(effectiveUrl, effectiveType, isUsingOfflineFile) {
+        if (isUsingOfflineFile || effectiveType == "embed" || !ContentSanitizer.isValidHttpUrl(effectiveUrl)) {
+            linkCheckResult = null
+        } else {
+            linkCheckResult = NetworkRangeChecker.checkLink(effectiveUrl, effectiveType)
+        }
+    }
+
+    val isSourceSeekable = isUsingOfflineFile || (linkCheckResult?.isSeekable ?: true)
+
+    LaunchedEffect(episode.id) {
+        onAutoDownloadNext(nextEpisode)
+    }
+
+    // Manage fullscreen landscape auto-rotate and system bars
+    DisposableEffect(isFullscreen) {
+        if (activity != null) {
+            val window = activity.window
+            val controller = WindowCompat.getInsetsController(window, view)
+            if (isFullscreen) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            if (activity != null) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                WindowCompat.getInsetsController(activity.window, view).show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    BackHandler {
+        if (isFullscreen) {
+            isFullscreen = false
+        } else {
+            onBack()
+        }
+    }
+
+    val sanitizedGenres = remember(anime.genres) {
+        ContentSanitizer.sanitizeGenresList(anime.genres)
+    }
+    val onlineStreamCandidate = remember(episode.sources) {
+        episode.sources.firstOrNull { !it.url.startsWith("/") && ContentSanitizer.isValidHttpUrl(it.url) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MidnightBg)
+            .then(if (!isFullscreen && !isInPipMode) Modifier.statusBarsPadding() else Modifier)
+    ) {
+        // 1. PINNED / STICKY 16:9 PLAYER BOX (or fullscreen landscape)
+        Box(
+            modifier = if (isFullscreen || isInPipMode) {
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(Color.Black)
+            }
+        ) {
+            if (effectiveUrl.isBlank()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(Icons.Filled.Warning, contentDescription = null, tint = CrimsonError, modifier = Modifier.size(36.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(strings.playbackErrorTitle, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
+                }
+            } else if (effectiveType == "embed") {
+                key(episode.id, effectiveUrl) {
+                    EmbedFramePlayer(
+                        url = effectiveUrl,
+                        episodeTitle = episode.title,
+                        isFullscreen = isFullscreen,
+                        isInPipMode = isInPipMode,
+                        strings = strings,
+                        onBack = { if (isFullscreen) isFullscreen = false else onBack() },
+                        onToggleFullscreen = { isFullscreen = !isFullscreen },
+                        onOpenReport = { showReportDialog = true },
+                        onOpenInBrowser = { onOpenInBrowser(selectedSource.url) }
+                    )
+                }
+            } else {
+                val effectiveResumeSec = if (overrideResumeMs >= 0L) {
+                    overrideResumeMs / 1000L
+                } else {
+                    initialResumeSec
+                }
+                val startPositionMs = if (overrideResumeMs >= 0L) overrideResumeMs else (initialResumeSec.coerceAtLeast(0L) * 1000L)
+                // Keying by (episode.id, effectiveUrl, playerRecreateNonce) guarantees a brand-new
+                // ExoPlayer + TextureView Surface on EVERY episode/source switch, preventing stale
+                // hardware decoder or black/frozen thumbnail states on low-end Android phones.
+                key(episode.id, effectiveUrl, playerRecreateNonce) {
+                    StableExoPlayerBox(
+                        episode = episode,
+                        mediaUrl = effectiveUrl,
+                        mimeType = effectiveMimeType,
+                        isOfflineFile = isUsingOfflineFile,
+                        episodeThumbnailUrl = episode.thumbnailUrl,
+                        animePosterUrl = anime.posterUrl,
+                        animeTitle = anime.title,
+                        episodeTitle = episode.title,
+                        fallbackDurationSec = episode.durationSec,
+                        sources = episode.sources,
+                        selectedSource = selectedSource,
+                        initialResumeMs = startPositionMs,
+                        initialAutoPlay = overrideAutoPlay,
+                        recreateAttempt = recreateRetryAttempt,
+                        hasPrev = prevEpisode != null,
+                        hasNext = nextEpisode != null,
+                        nextEpisodeTitle = nextEpisode?.title,
+                        nextEpisodeUrl = nextEpisode?.sources?.firstOrNull()?.url,
+                        isFullscreen = isFullscreen,
+                        isInPipMode = isInPipMode,
+                        showDebugOverlay = showDebugOverlay,
+                        linkCheckResult = linkCheckResult,
+                        downloadedEntry = downloadedEntry,
+                        isNetworkOnline = networkStatus.isOnline,
+                        canStreamOnlineFallback = onlineStreamCandidate != null,
+                        strings = strings,
+                        onBack = { if (isFullscreen) isFullscreen = false else onBack() },
+                        onSelectSource = { newSrc, resumePosMs, keepPlaying ->
+                            overrideResumeMs = resumePosMs
+                            overrideAutoPlay = keepPlaying
+                            forceEmbedFallback = false
+                            selectedSource = newSrc
+                        },
+                        onRequestRecreatePlayer = { resumePosMs ->
+                            overrideResumeMs = resumePosMs
+                            overrideAutoPlay = true
+                            recreateRetryAttempt += 1
+                            playerRecreateNonce += 1
+                        },
+                        onPrevEpisode = {
+                            prevEpisode?.let { prev ->
+                                overrideResumeMs = -1L
+                                overrideAutoPlay = true
+                                onSelectEpisode(prev)
+                            }
+                        },
+                        onNextEpisode = {
+                            nextEpisode?.let { nxt ->
+                                overrideResumeMs = -1L
+                                overrideAutoPlay = true
+                                onSelectEpisode(nxt)
+                            }
+                        },
+                        onToggleFullscreen = { isFullscreen = !isFullscreen },
+                        onEnterPip = {
+                            if (activity != null && DeviceCapabilityDetector.hasPictureInPictureSupport(context)) {
+                                runCatching {
+                                    val params = PictureInPictureParams.Builder()
+                                        .setAspectRatio(Rational(16, 9))
+                                        .build()
+                                    activity.enterPictureInPictureMode(params)
+                                }
+                            }
+                        },
+                        onSaveProgress = { ep, pos, dur -> onSaveProgress(ep, pos, dur) },
+                        onOpenReport = { showReportDialog = true },
+                        onOpenInBrowser = { onOpenInBrowser(selectedSource.url) },
+                        onSwitchToEmbed = { forceEmbedFallback = true },
+                        onDamagedLocalFile = { dl ->
+                            damagedDownloadNotice = true
+                            onRemoveDamagedDownload(dl)
+                            if (networkStatus.isOnline && onlineStreamCandidate != null) {
+                                overrideResumeMs = effectiveResumeSec * 1000L
+                                overrideAutoPlay = true
+                                selectedSource = onlineStreamCandidate
+                                bypassOfflineForEpisode = true
+                            }
+                        },
+                        onToggleDebugOverlay = { localDebugToggle = !localDebugToggle },
+                        onInspectOfflineFile = onInspectOfflineFile,
+                        onShowToast = onShowToast
+                    )
+                }
+            }
+        }
+
+        // 2. SCROLLABLE PORTRAIT WATCH CONTENT BELOW THE STICKY 16:9 PLAYER
+        if (!isFullscreen && !isInPipMode) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (damagedDownloadNotice) {
+                    item(key = "damaged_download_notice") {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = CrimsonError.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Warning, contentDescription = null, tint = CrimsonError, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = strings.downloadDamaged,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StarlightWhite,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (networkStatus.isOnline && onlineStreamCandidate != null) {
+                                    TextButton(onClick = {
+                                        damagedDownloadNotice = false
+                                        onDownloadEpisode(activeSeasonName, episode, onlineStreamCandidate)
+                                    }) {
+                                        Text(strings.downloadAgain, color = SakuraPink)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Non-blocking notice if direct MP4 host doesn't support HTTP Range requests
+                if (!isSourceSeekable) {
+                    item(key = "non_seekable_notice") {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = CrimsonError.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Info, contentDescription = null, tint = SakuraPink, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = strings.notSeekableNotice,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StarlightWhite
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // a. Anime/Series TITLE + Episode Name (Long-press title toggles Debug Overlay)
+                item(key = "watch_title") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = {
+                                    localDebugToggle = !localDebugToggle
+                                    onShowToast(
+                                        if (localDebugToggle || developerDebugMode) "Debug overlay ON" else "Debug overlay OFF"
+                                    )
+                                }
+                            )
+                            .testTag("watch_title_header")
+                    ) {
+                        Text(
+                            text = anime.title,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = StarlightWhite
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "${strings.episodePrefix} ${episode.order} • ${episode.title}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = SakuraPink
+                        )
+                    }
+                }
+
+                // b. SEASON Selector (ONLY if > 1 season exists)
+                if (sortedSeasons.size > 1) {
+                    item(key = "watch_seasons") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(sortedSeasons, key = { it.id }) { s ->
+                                val selected = s.id == activeSeasonId
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { activeSeasonId = s.id },
+                                    label = { Text(s.name) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = NeonPurple,
+                                        selectedLabelColor = StarlightWhite,
+                                        containerColor = GalaxySurface,
+                                        labelColor = LavenderMuted
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // c. EPISODE NUMBER Buttons (1, 2, 3...)
+                if (displayedSeasonEpisodes.isNotEmpty()) {
+                    item(key = "watch_episode_numbers") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = strings.episodes,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = StarlightWhite
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(displayedSeasonEpisodes, key = { it.id }, contentType = { "ep_chip" }) { ep ->
+                                    val isCurrent = ep.id == episode.id
+                                    val isWatched = (historyByEpisode[ep.id]?.progressSec ?: 0L) > 5L
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 50.dp, height = 42.dp)
+                                            .clip(EpisodeChipShape)
+                                            .then(
+                                                if (isCurrent) {
+                                                    Modifier.background(BrandGradientBrush)
+                                                } else {
+                                                    Modifier.background(if (isWatched) WatchedEpisodeChipBg else GalaxySurface)
+                                                }
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (isCurrent) NeonMagenta else GalaxyBorder,
+                                                shape = EpisodeChipShape
+                                            )
+                                            .clickable {
+                                                overrideResumeMs = -1L
+                                                overrideAutoPlay = true
+                                                onSelectEpisode(ep)
+                                            }
+                                            .testTag("watch_ep_btn_${ep.order}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = ep.order.toString(),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = when {
+                                                isCurrent -> StarlightWhite
+                                                isWatched -> LavenderMuted.copy(alpha = 0.6f)
+                                                else -> StarlightWhite
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // d. Clickable Genre Chips (strictly sanitized tags only)
+                if (sanitizedGenres.isNotEmpty()) {
+                    item(key = "watch_genres") {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            sanitizedGenres.forEach { genre ->
+                                Surface(
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = GalaxySurfaceVariant,
+                                    border = BorderStroke(1.dp, GalaxyBorder),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .clickable { onSelectGenre(genre) }
+                                ) {
+                                    Text(
+                                        text = genre,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SakuraPink,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // e. Description (ONE paragraph of text, 3 lines with Read more)
+                if (anime.description.isNotBlank()) {
+                    item(key = "watch_description") {
+                        Column {
+                            Text(
+                                text = anime.description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = LavenderMuted,
+                                maxLines = if (expandDescription) Int.MAX_VALUE else 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (anime.description.length > 100) {
+                                Text(
+                                    text = if (expandDescription) strings.showLess else strings.readMore,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = SakuraPink,
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .clickable { expandDescription = !expandDescription }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // f. Download Button for current episode
+                if (episode.sources.isNotEmpty()) {
+                    item(key = "watch_download") {
+                        val downloadableSources = remember(episode.sources) {
+                            episode.sources.filter {
+                                !it.url.lowercase().contains(".m3u8") &&
+                                    ContentSanitizer.detectSourceType(it.url, it.type) == "direct" &&
+                                    ContentSanitizer.isValidHttpUrl(it.url)
+                            }
+                        }
+                        when {
+                            isUsingOfflineFile -> {
+                                OutlinedButton(
+                                    onClick = {},
+                                    enabled = false,
+                                    border = BorderStroke(1.dp, EmeraldSuccess),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EmeraldSuccess)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(strings.downloadedLabel, color = EmeraldSuccess)
+                                }
+                            }
+                            currentActiveDownload != null && currentActiveDownload.status == DownloadStatus.DOWNLOADING -> {
+                                OutlinedButton(
+                                    onClick = { onCancelDownload(episode.id) },
+                                    border = BorderStroke(1.dp, NeonMagenta),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        progress = { currentActiveDownload.progressPercent / 100f },
+                                        color = NeonMagenta,
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("${currentActiveDownload.progressPercent}% • ${strings.cancel}", color = StarlightWhite)
+                                }
+                            }
+                            downloadableSources.isEmpty() && networkStatus.isOnline -> {
+                                OutlinedButton(
+                                    onClick = { onShowToast(strings.offlineHlsUnavailable) },
+                                    border = BorderStroke(1.dp, GalaxyBorder),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Icon(Icons.Filled.Info, contentDescription = null, tint = LavenderMuted)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(strings.offlineHlsUnavailable, color = LavenderMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            downloadableSources.isNotEmpty() -> {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (downloadableSources.size == 1) {
+                                            onDownloadEpisode(activeSeasonName, episode, downloadableSources.first())
+                                        } else {
+                                            showDownloadQualityDialog = true
+                                        }
+                                    },
+                                    border = BorderStroke(1.dp, NeonPurple),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Icon(Icons.Filled.Download, contentDescription = null, tint = SakuraPink)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(strings.downloadEpisode, color = StarlightWhite)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // g. "More like this" section (6–10 related anime)
+                if (relatedAnime.isNotEmpty()) {
+                    item(key = "watch_more_like_this") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = strings.moreLikeThis,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = StarlightWhite
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(relatedAnime, key = { it.id }, contentType = { "poster_card" }) { related ->
+                                    PosterCard(
+                                        anime = related,
+                                        newBadgeText = strings.newBadge,
+                                        onAnimeClick = onOpenRelatedAnime
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDownloadQualityDialog) {
+        val downloadableSources = episode.sources.filter {
+            !it.url.lowercase().contains(".m3u8") && ContentSanitizer.isValidHttpUrl(it.url)
+        }
+        AlertDialog(
+            onDismissRequest = { showDownloadQualityDialog = false },
+            containerColor = GalaxySurface,
+            title = { Text(strings.selectQuality, color = StarlightWhite) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    downloadableSources.forEach { src ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = GalaxySurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    showDownloadQualityDialog = false
+                                    onDownloadEpisode(activeSeasonName, episode, src)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(src.quality, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
+                                Text(src.type.uppercase(), style = MaterialTheme.typography.labelSmall, color = SakuraPink)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showDownloadQualityDialog = false }) {
+                    Text(strings.cancel, color = LavenderMuted)
+                }
+            }
+        )
+    }
+
+    if (showReportDialog) {
+        AlertDialog(
+            onDismissRequest = { showReportDialog = false },
+            containerColor = GalaxySurface,
+            title = { Text(strings.reportBrokenLink, color = StarlightWhite) },
+            text = {
+                OutlinedTextField(
+                    value = reportReason,
+                    onValueChange = { reportReason = it },
+                    placeholder = { Text(strings.reportReasonHint, color = LavenderMuted) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onReportBrokenLink(effectiveUrl, reportReason)
+                    reportReason = ""
+                    showReportDialog = false
+                }) {
+                    Text(strings.ok, color = NeonMagenta)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReportDialog = false }) {
+                    Text(strings.cancel, color = LavenderMuted)
+                }
+            }
+        )
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun StableExoPlayerBox(
+    episode: Episode,
+    mediaUrl: String,
+    mimeType: String,
+    isOfflineFile: Boolean,
+    episodeThumbnailUrl: String,
+    animePosterUrl: String,
+    animeTitle: String,
+    episodeTitle: String,
+    fallbackDurationSec: Int,
+    sources: List<VideoSource>,
+    selectedSource: VideoSource,
+    initialResumeMs: Long,
+    initialAutoPlay: Boolean,
+    recreateAttempt: Int,
+    hasPrev: Boolean,
+    hasNext: Boolean,
+    nextEpisodeTitle: String?,
+    nextEpisodeUrl: String?,
+    isFullscreen: Boolean,
+    isInPipMode: Boolean,
+    showDebugOverlay: Boolean,
+    linkCheckResult: LinkTestResult?,
+    downloadedEntry: DownloadedEpisode?,
+    isNetworkOnline: Boolean,
+    canStreamOnlineFallback: Boolean,
+    strings: AppStrings,
+    onBack: () -> Unit,
+    onSelectSource: (source: VideoSource, resumePosMs: Long, keepPlaying: Boolean) -> Unit,
+    onRequestRecreatePlayer: (resumePosMs: Long) -> Unit,
+    onPrevEpisode: () -> Unit,
+    onNextEpisode: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onEnterPip: () -> Unit,
+    onSaveProgress: (episode: Episode, progressSec: Long, durationSec: Long) -> Unit,
+    onOpenReport: () -> Unit,
+    onOpenInBrowser: () -> Unit,
+    onSwitchToEmbed: () -> Unit,
+    onDamagedLocalFile: (DownloadedEpisode) -> Unit,
+    onToggleDebugOverlay: () -> Unit,
+    onInspectOfflineFile: (DownloadedEpisode?) -> OfflineFileDiagnostics,
+    onShowToast: (String) -> Unit
+) {
+    val episodeId = episode.id
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+
+    // Brand-new ExoPlayer per mounted (episodeId, mediaUrl, recreateNonce) instance
+    val exoPlayer = remember(episodeId, mediaUrl, recreateAttempt) {
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(NetworkRangeChecker.USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(15_000)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 12_000,
+                /* maxBufferMs = */ 35_000,
+                /* bufferForPlaybackMs = */ 1_200,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_500
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        val trackSelector = DefaultTrackSelector(context, AdaptiveTrackSelection.Factory()).apply {
+            parameters = buildUponParameters()
+                .setMaxVideoSize(1920, 1080)
+                .build()
+        }
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+            .setLoadControl(loadControl)
+            .setTrackSelector(trackSelector)
+            .build()
+    }
+
+    val episodeToken = remember(episodeId, mediaUrl, recreateAttempt) {
+        "${episodeId}_${System.nanoTime()}"
+    }
+
+    // Fresh State Machine (completely reset on every mount/episode switch)
+    var playerState by remember { mutableStateOf(PlayerUiState.LOADING) }
+    var exoPlaybackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var autoplayWhenReady by remember { mutableStateOf(initialAutoPlay) }
+    var retryCount by remember { mutableIntStateOf(0) }
+    var internalPrepareNonce by remember { mutableIntStateOf(0) }
+    var firstFrameRendered by remember { mutableStateOf(false) }
+    var videoWidth by remember { mutableIntStateOf(0) }
+    var videoHeight by remember { mutableIntStateOf(0) }
+    var hasActiveAudioTrack by remember { mutableStateOf(false) }
+    var hasUnsupportedVideoTrack by remember { mutableStateOf(false) }
+    var isSlowLoadingNotice by remember { mutableStateOf(false) }
+    var isUnsupportedCodecFailure by remember { mutableStateOf(false) }
+    var durationMs by remember { mutableLongStateOf(fallbackDurationSec.coerceAtLeast(0) * 1000L) }
+    var isMediaSeekable by remember { mutableStateOf(true) }
+    var isSeeking by remember { mutableStateOf(false) }
+
+    var errorCodeName by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var lastEventName by remember { mutableStateOf("mount($episodeId)") }
+    var recentEvents by remember { mutableStateOf(listOf("mount($episodeId)")) }
+    var lastKnownPositionMs by remember { mutableLongStateOf(0L) }
+    var lastPlayToggleClickMs by remember { mutableLongStateOf(0L) }
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var isLocked by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var showSpeedMenu by remember { mutableStateOf(false) }
+    var showQualityMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+
+    var doubleTapFeedback by remember { mutableStateOf<String?>(null) }
+    var gestureHudLabel by remember { mutableStateOf<String?>(null) }
+    var autoPlayCountdown by remember { mutableIntStateOf(-1) }
+    var showLowQualityHint by remember { mutableStateOf(false) }
+    var warmedNextEpisode by remember { mutableStateOf(false) }
+    var offlineTestDiag by remember { mutableStateOf<OfflineFileDiagnostics?>(null) }
+    var appliedInitialResume by remember { mutableStateOf(false) }
+
+    fun pushDebugEvent(evt: String) {
+        lastEventName = evt
+        if (showDebugOverlay) {
+            recentEvents = (recentEvents + evt).takeLast(6)
+        }
+    }
+
+    val latestEpisode by rememberUpdatedState(episode)
+    val latestHasNext by rememberUpdatedState(hasNext)
+    val latestIsOfflineFile by rememberUpdatedState(isOfflineFile)
+    val latestDownloadedEntry by rememberUpdatedState(downloadedEntry)
+    val latestStrings by rememberUpdatedState(strings)
+    val latestOnDamagedLocalFile by rememberUpdatedState(onDamagedLocalFile)
+    val latestOnSaveProgress by rememberUpdatedState(onSaveProgress)
+    val latestLinkCheckResult by rememberUpdatedState(linkCheckResult)
+
+    val effectiveSeekable = isMediaSeekable && (isOfflineFile || (linkCheckResult?.isSeekable ?: true))
+    val isSpinning = (playerState == PlayerUiState.LOADING || playerState == PlayerUiState.BUFFERING) && errorMessage == null
+    val revealVideoLayer = shouldRevealVideoSurface(
+        firstFrameRendered = firstFrameRendered,
+        isPlaying = isPlaying,
+        playbackStateReady = exoPlaybackState == Player.STATE_READY,
+        videoWidth = videoWidth,
+        videoHeight = videoHeight
+    )
+
+    fun performSeek(targetMs: Long) {
+        if (durationMs <= 0L || !effectiveSeekable) {
+            onShowToast(strings.seekDisabledToast)
+            return
+        }
+        val wasPlaying = exoPlayer.playWhenReady || exoPlayer.isPlaying
+        val clamped = clampSeekTargetMs(targetMs, durationMs, edgeGuardMs = 250L)
+        isSeeking = true
+        pushDebugEvent("seekTo(${clamped / 1000}s)")
+        exoPlayer.seekTo(clamped)
+        exoPlayer.playWhenReady = wasPlaying
+        if (wasPlaying) exoPlayer.play()
+    }
+
+    fun skipByDelta(deltaMs: Long) {
+        if (durationMs <= 0L || !effectiveSeekable) {
+            onShowToast(strings.seekDisabledToast)
+            return
+        }
+        val basePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        performSeek(basePos + deltaMs)
+    }
+
+    fun handlePlayPauseClick() {
+        val now = System.currentTimeMillis()
+        if (now - lastPlayToggleClickMs < 200L) return
+        if (isSeeking) return
+        lastPlayToggleClickMs = now
+        controlsVisible = true
+
+        when {
+            playerState == PlayerUiState.ERROR || exoPlayer.playbackState == Player.STATE_IDLE -> {
+                errorCodeName = null
+                errorMessage = null
+                isSlowLoadingNotice = false
+                isUnsupportedCodecFailure = false
+                autoplayWhenReady = true
+                playerState = PlayerUiState.LOADING
+                pushDebugEvent("manualRetryPrepare")
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+            }
+            exoPlayer.playbackState == Player.STATE_ENDED -> {
+                autoplayWhenReady = true
+                autoPlayCountdown = -1
+                pushDebugEvent("replayFromEnd")
+                exoPlayer.seekTo(0L)
+                exoPlayer.playWhenReady = true
+                exoPlayer.play()
+            }
+            playerState == PlayerUiState.LOADING || playerState == PlayerUiState.BUFFERING -> {
+                val nextIntent = !autoplayWhenReady
+                autoplayWhenReady = nextIntent
+                exoPlayer.playWhenReady = nextIntent
+                pushDebugEvent(if (nextIntent) "loadingIntentPlay" else "loadingIntentPause")
+            }
+            exoPlayer.isPlaying -> {
+                autoplayWhenReady = false
+                pushDebugEvent("userPause")
+                exoPlayer.pause()
+            }
+            else -> {
+                autoplayWhenReady = true
+                pushDebugEvent("userPlay")
+                exoPlayer.playWhenReady = true
+                exoPlayer.play()
+            }
+        }
+    }
+
+    // Prepare media item on mount / internal retry
+    LaunchedEffect(episodeToken, internalPrepareNonce) {
+        controlsVisible = true
+        firstFrameRendered = false
+        videoWidth = 0
+        videoHeight = 0
+        hasActiveAudioTrack = false
+        hasUnsupportedVideoTrack = false
+        isSlowLoadingNotice = false
+        isUnsupportedCodecFailure = false
+        autoPlayCountdown = -1
+        isSeeking = false
+        isPlaying = false
+        errorCodeName = null
+        errorMessage = null
+        playerState = PlayerUiState.LOADING
+        pushDebugEvent("setMediaItem")
+
+        exoPlayer.playWhenReady = false
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+
+        val uri = Uri.parse(mediaUrl)
+        val builder = MediaItem.Builder().setUri(uri)
+        when {
+            mediaUrl.lowercase().contains(".m3u8") -> builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            mimeType.isNotBlank() && isOfflineFile -> builder.setMimeType(mimeType)
+        }
+        exoPlayer.setMediaItem(builder.build(), true)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = autoplayWhenReady
+    }
+
+    // Show "Slow connection… still loading" at 10s without aborting slow streams; abort early if host confirmed non-video/4xx
+    LaunchedEffect(episodeToken, playerState, linkCheckResult) {
+        if (playerState == PlayerUiState.LOADING && !isOfflineFile) {
+            val res = linkCheckResult
+            if (res != null && !res.isValidVideo &&
+                (res.statusCode >= 400 || res.contentType.contains("text/html", ignoreCase = true))
+            ) {
+                errorCodeName = "HTTP_${res.statusCode}"
+                errorMessage = strings.notDirectVideoError
+                playerState = PlayerUiState.ERROR
+                pushDebugEvent("invalidHost(${res.statusCode})")
+                return@LaunchedEffect
+            }
+            delay(10_000L)
+            if (playerState == PlayerUiState.LOADING && exoPlaybackState != Player.STATE_READY) {
+                isSlowLoadingNotice = true
+                pushDebugEvent("slowConnection10s")
+            }
+            delay(15_000L)
+            if (playerState == PlayerUiState.LOADING && exoPlaybackState != Player.STATE_READY) {
+                errorCodeName = "TIMEOUT_25S"
+                errorMessage = strings.notDirectVideoError
+                playerState = PlayerUiState.ERROR
+                pushDebugEvent("loadingTimeout25s")
+            }
+        } else if (playerState != PlayerUiState.LOADING) {
+            isSlowLoadingNotice = false
+        }
+    }
+
+    // Safeguard: If playing/audio runs for 5s without picture (videoWidth == 0 or no frame rendered),
+    // automatically recreate the player once from the same position; if it still fails, surface unsupported error.
+    LaunchedEffect(
+        episodeToken,
+        isPlaying,
+        exoPlaybackState,
+        videoWidth,
+        videoHeight,
+        firstFrameRendered,
+        hasActiveAudioTrack,
+        hasUnsupportedVideoTrack
+    ) {
+        if (hasUnsupportedVideoTrack) {
+            if (recreateAttempt == 0) {
+                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                onRequestRecreatePlayer(pos)
+            } else {
+                errorCodeName = "UNSUPPORTED_CODEC"
+                isUnsupportedCodecFailure = true
+                errorMessage = strings.videoMayNotBeSupported
+                playerState = PlayerUiState.ERROR
+                exoPlayer.pause()
+                pushDebugEvent("unsupportedVideoCodec")
+            }
+            return@LaunchedEffect
+        }
+
+        val playingWithoutPicture = (isPlaying || isZeroVideoDimensionsWithAudio(isPlaying, videoWidth, videoHeight, hasActiveAudioTrack)) &&
+            exoPlaybackState == Player.STATE_READY &&
+            (!firstFrameRendered || videoWidth <= 0 || videoHeight <= 0)
+
+        if (playingWithoutPicture) {
+            delay(5000L)
+            val currentSize = exoPlayer.videoSize
+            val stillMissingPicture = exoPlayer.isPlaying &&
+                exoPlayer.playbackState == Player.STATE_READY &&
+                (!firstFrameRendered || currentSize.width <= 0 || currentSize.height <= 0)
+            if (stillMissingPicture) {
+                if (recreateAttempt == 0) {
+                    val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    pushDebugEvent("safeguardRecreate5s")
+                    onRequestRecreatePlayer(pos)
+                } else {
+                    errorCodeName = "NO_PICTURE_5S"
+                    isUnsupportedCodecFailure = true
+                    errorMessage = strings.videoMayNotBeSupported
+                    playerState = PlayerUiState.ERROR
+                    exoPlayer.pause()
+                    pushDebugEvent("noPictureAfterRecreate")
+                }
+            }
+        }
+    }
+
+    DisposableEffect(exoPlayer, episodeToken) {
+        var activeToken = episodeToken
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                if (activeToken != episodeToken) return
+                isPlaying = playing
+                if (playing) {
+                    if (exoPlayer.videoSize.width > 0 && exoPlayer.videoSize.height > 0) {
+                        firstFrameRendered = true
+                    }
+                    playerState = PlayerUiState.PLAYING
+                    pushDebugEvent("onIsPlaying(true)")
+                } else if (exoPlayer.playbackState == Player.STATE_READY) {
+                    playerState = PlayerUiState.PAUSED
+                    pushDebugEvent("onIsPlaying(false)")
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (activeToken != episodeToken) return
+                autoplayWhenReady = playWhenReady
+            }
+
+            override fun onRenderedFirstFrame() {
+                if (activeToken != episodeToken) return
+                firstFrameRendered = true
+                pushDebugEvent("onRenderedFirstFrame")
+            }
+
+            override fun onVideoSizeChanged(size: VideoSize) {
+                if (activeToken != episodeToken) return
+                videoWidth = size.width
+                videoHeight = size.height
+                if (size.width > 0 && size.height > 0) {
+                    if (exoPlayer.isPlaying) firstFrameRendered = true
+                    pushDebugEvent("videoSize(${size.width}x${size.height})")
+                }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                if (activeToken != episodeToken) return
+                var hasVideoGroup = false
+                var supportedVideo = false
+                var audioSelected = false
+                for (group in tracks.groups) {
+                    when (group.type) {
+                        C.TRACK_TYPE_VIDEO -> {
+                            hasVideoGroup = true
+                            if (group.isSupported) supportedVideo = true
+                        }
+                        C.TRACK_TYPE_AUDIO -> {
+                            if (group.isSelected || group.isSupported) audioSelected = true
+                        }
+                    }
+                }
+                hasActiveAudioTrack = audioSelected
+                if (hasVideoGroup && !supportedVideo) {
+                    hasUnsupportedVideoTrack = true
+                }
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (activeToken != episodeToken) return
+                val realDur = exoPlayer.duration
+                if (realDur != C.TIME_UNSET && realDur > 0L) {
+                    durationMs = realDur
+                }
+                isMediaSeekable = exoPlayer.isCurrentMediaItemSeekable
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (activeToken != episodeToken) return
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    isSeeking = false
+                    lastKnownPositionMs = newPosition.positionMs.coerceAtLeast(0L)
+                    pushDebugEvent("onSeeked(${lastKnownPositionMs / 1000}s)")
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (activeToken != episodeToken) return
+                exoPlaybackState = playbackState
+                when (playbackState) {
+                    Player.STATE_IDLE -> {
+                        if (errorMessage == null) playerState = PlayerUiState.IDLE
+                        pushDebugEvent("state(IDLE)")
+                    }
+                    Player.STATE_BUFFERING -> {
+                        playerState = if (firstFrameRendered) PlayerUiState.BUFFERING else PlayerUiState.LOADING
+                        pushDebugEvent("state(BUFFERING)")
+                    }
+                    Player.STATE_READY -> {
+                        isMediaSeekable = exoPlayer.isCurrentMediaItemSeekable
+                        val realDur = exoPlayer.duration
+                        if (realDur != C.TIME_UNSET && realDur > 0L) {
+                            durationMs = realDur
+                        }
+                        val vSize = exoPlayer.videoSize
+                        if (vSize.width > 0 && vSize.height > 0) {
+                            videoWidth = vSize.width
+                            videoHeight = vSize.height
+                        }
+                        if (!appliedInitialResume) {
+                            appliedInitialResume = true
+                            if (initialResumeMs > 1000L) {
+                                exoPlayer.seekTo(initialResumeMs)
+                            }
+                        } else if (lastKnownPositionMs > 1000L && retryCount > 0) {
+                            exoPlayer.seekTo(lastKnownPositionMs)
+                        }
+                        isSeeking = false
+                        if (autoplayWhenReady && !exoPlayer.playWhenReady) {
+                            exoPlayer.playWhenReady = true
+                            exoPlayer.play()
+                        }
+                        playerState = if (exoPlayer.isPlaying) PlayerUiState.PLAYING else PlayerUiState.READY
+                        pushDebugEvent("state(READY ${videoWidth}x${videoHeight})")
+                    }
+                    Player.STATE_ENDED -> {
+                        isSeeking = false
+                        playerState = PlayerUiState.PAUSED
+                        pushDebugEvent("state(ENDED)")
+                        if (latestHasNext) autoPlayCountdown = 3
+                    }
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (activeToken != episodeToken) return
+                isSeeking = false
+                errorCodeName = error.errorCodeName
+                pushDebugEvent("error(${error.errorCodeName})")
+
+                val dlEntry = latestDownloadedEntry
+                if (latestIsOfflineFile && dlEntry != null) {
+                    errorMessage = latestStrings.downloadDamaged
+                    playerState = PlayerUiState.ERROR
+                    latestOnDamagedLocalFile(dlEntry)
+                    return
+                }
+
+                if (retryCount < 3) {
+                    retryCount += 1
+                    lastKnownPositionMs = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
+                    playerState = PlayerUiState.BUFFERING
+                    internalPrepareNonce += 1
+                } else {
+                    val res = latestLinkCheckResult
+                    errorMessage = if (res != null && !res.isValidVideo) {
+                        latestStrings.notDirectVideoError
+                    } else {
+                        error.localizedMessage?.takeIf { it.isNotBlank() } ?: latestStrings.notDirectVideoError
+                    }
+                    playerState = PlayerUiState.ERROR
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            activeToken = ""
+            val posSec = (exoPlayer.currentPosition / 1000L).coerceAtLeast(0L)
+            val durSec = (exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs) / 1000L
+            if (posSec > 0L) latestOnSaveProgress(latestEpisode, posSec, durSec.coerceAtLeast(0L))
+            exoPlayer.removeListener(listener)
+            exoPlayer.playWhenReady = false
+            exoPlayer.pause()
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            exoPlayer.clearVideoSurface()
+            exoPlayer.release()
+        }
+    }
+
+    LaunchedEffect(retryCount) {
+        if (retryCount in 1..3) {
+            delay(1000L shl (retryCount - 1))
+            if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = autoplayWhenReady
+            }
+        }
+    }
+
+    LaunchedEffect(isSeeking) {
+        if (isSeeking) {
+            delay(1200L)
+            isSeeking = false
+        }
+    }
+
+    LaunchedEffect(exoPlayer, episodeToken) {
+        var lastSaveTick = System.currentTimeMillis()
+        while (true) {
+            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            if (pos > 0L) lastKnownPositionMs = pos
+            val dur = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
+
+            if (!warmedNextEpisode && dur > 0L && pos >= (dur * 0.85f).toLong() && !nextEpisodeUrl.isNullOrBlank()) {
+                warmedNextEpisode = true
+                NetworkRangeChecker.warmUpUrl(nextEpisodeUrl)
+            }
+            val now = System.currentTimeMillis()
+            if (isPlaying && now - lastSaveTick >= 10_000L) {
+                lastSaveTick = now
+                if (pos >= 1000L) latestOnSaveProgress(latestEpisode, pos / 1000L, (dur / 1000L).coerceAtLeast(0L))
+            }
+            delay(1000L)
+        }
+    }
+
+    val lowerQualitySource = remember(sources, selectedSource) {
+        findLowerQualitySource(sources, selectedSource)
+    }
+    LaunchedEffect(isSpinning, lowerQualitySource) {
+        if (isSpinning && lowerQualitySource != null) {
+            delay(6000L)
+            if (isSpinning) showLowQualityHint = true
+        } else {
+            showLowQualityHint = false
+        }
+    }
+
+    LaunchedEffect(isSpinning) {
+        if (isSpinning) {
+            controlsVisible = true
+        }
+    }
+    LaunchedEffect(controlsVisible, isPlaying, isSpinning, isLocked, showSpeedMenu, showQualityMenu, showMoreMenu) {
+        if (controlsVisible && isPlaying && !isSpinning && !isLocked && !showSpeedMenu && !showQualityMenu && !showMoreMenu) {
+            delay(3000L)
+            controlsVisible = false
+        }
+    }
+
+    LaunchedEffect(autoPlayCountdown) {
+        if (autoPlayCountdown > 0) {
+            delay(1000L)
+            autoPlayCountdown -= 1
+        } else if (autoPlayCountdown == 0) {
+            autoPlayCountdown = -1
+            onNextEpisode()
+        }
+    }
+
+    LaunchedEffect(doubleTapFeedback) {
+        if (doubleTapFeedback != null) {
+            delay(700L)
+            doubleTapFeedback = null
+        }
+    }
+
+    LaunchedEffect(gestureHudLabel) {
+        if (gestureHudLabel != null) {
+            delay(850L)
+            gestureHudLabel = null
+        }
+    }
+
+    val effectiveControlsVisible = shouldShowControlsDuringPlayback(
+        controlsVisible = controlsVisible,
+        isPlaying = isPlaying,
+        isLoadingOrBuffering = isSpinning,
+        isLocked = isLocked
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Single TextureView-backed PlayerView inside Compose (never reused across episodes)
+        AndroidView(
+            factory = { ctx ->
+                (LayoutInflater.from(ctx).inflate(R.layout.exo_texture_player_view, null, false) as PlayerView).apply {
+                    player = exoPlayer
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    keepScreenOn = true
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                }
+            },
+            update = { pv ->
+                if (pv.player !== exoPlayer) {
+                    pv.player = exoPlayer
+                }
+                pv.keepScreenOn = isPlaying || isSpinning
+            },
+            onRelease = { pv ->
+                pv.player = null
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Poster fallback is completely removed from composition once new video fires playing + ready + width > 0
+        if (!revealVideoLayer) {
+            VideoPosterFallback(
+                episodeThumbnailUrl = episodeThumbnailUrl,
+                animePosterUrl = animePosterUrl,
+                episodeTitle = episodeTitle,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
+        }
+
+        if (!isInPipMode) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(isLocked, isFullscreen, durationMs, effectiveSeekable, isSpinning) {
+                        detectTapGestures(
+                            onTap = {
+                                if (!isSpinning || isLocked) {
+                                    controlsVisible = !controlsVisible
+                                } else {
+                                    controlsVisible = true
+                                }
+                            },
+                            onDoubleTap = { offset ->
+                                if (isLocked) return@detectTapGestures
+                                val isRight = offset.x > size.width / 2f
+                                val deltaMs = if (isRight) 10_000L else -10_000L
+                                skipByDelta(deltaMs)
+                                if (durationMs > 0L && effectiveSeekable) {
+                                    doubleTapFeedback = if (isRight) "+10s ⏩" else "⏪ -10s"
+                                }
+                            }
+                        )
+                    }
+                    .pointerInput(isLocked, isFullscreen) {
+                        if (isLocked || !isFullscreen) return@pointerInput
+                        detectVerticalDragGestures { change, dragAmount ->
+                            change.consume()
+                            val isRightSide = change.position.x > size.width / 2f
+                            if (isRightSide) {
+                                val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                val step = if (dragAmount < -18f) 1 else if (dragAmount > 18f) -1 else 0
+                                if (step != 0) {
+                                    val nextVol = (currentVol + step).coerceIn(0, maxVolume)
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                                    val pct = ((nextVol * 100f) / maxVolume).toInt()
+                                    gestureHudLabel = "${strings.volume}: $pct%"
+                                }
+                            } else if (activity != null) {
+                                val lp = activity.window.attributes
+                                val cur = if (lp.screenBrightness < 0f) 0.5f else lp.screenBrightness
+                                val next = (cur - dragAmount / 700f).coerceIn(0.05f, 1.0f)
+                                lp.screenBrightness = next
+                                activity.window.attributes = lp
+                                gestureHudLabel = "${strings.brightness}: ${(next * 100).toInt()}%"
+                            }
+                        }
+                    }
+            )
+        }
+
+        if (showLowQualityHint && lowerQualitySource != null && !isInPipMode) {
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = MidnightBg.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, NeonMagenta),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 48.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .clickable {
+                        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        val keepPlay = exoPlayer.playWhenReady || exoPlayer.isPlaying
+                        onSelectSource(lowerQualitySource, pos, keepPlay)
+                        showLowQualityHint = false
+                    }
+            ) {
+                Text(
+                    text = "${strings.switchLowerQualityHint} (${lowerQualitySource.quality})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SakuraPink,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        doubleTapFeedback?.let { label ->
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = MidnightBg.copy(alpha = 0.82f),
+                border = BorderStroke(1.dp, NeonPurple),
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = StarlightWhite,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        gestureHudLabel?.let { label ->
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = MidnightBg.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, SakuraPink.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 56.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (label.startsWith(strings.volume)) Icons.Filled.VolumeUp else Icons.Filled.Brightness6,
+                        contentDescription = null,
+                        tint = SakuraPink,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = StarlightWhite)
+                }
+            }
+        }
+
+        // Error Overlay with Retry + Lower Quality option + Open in Browser
+        if (errorMessage != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MidnightBg.copy(alpha = 0.90f))
+                    .testTag("player_error_overlay"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                ) {
+                    Icon(Icons.Filled.Warning, contentDescription = null, tint = CrimsonError, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = errorMessage ?: strings.playbackErrorTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = StarlightWhite
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GradientButton(
+                            text = strings.retry,
+                            onClick = {
+                                errorCodeName = null
+                                errorMessage = null
+                                isUnsupportedCodecFailure = false
+                                retryCount = 0
+                                internalPrepareNonce += 1
+                                autoplayWhenReady = true
+                            },
+                            modifier = Modifier.height(36.dp)
+                        )
+                        if (isUnsupportedCodecFailure && lowerQualitySource != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onSelectSource(lowerQualitySource, exoPlayer.currentPosition.coerceAtLeast(0L), true)
+                                },
+                                border = BorderStroke(1.dp, NeonMagenta),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text(
+                                    text = "${strings.tryLowerQuality} (${lowerQualitySource.quality})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SakuraPink
+                                )
+                            }
+                        }
+                        if (!isOfflineFile && isNetworkOnline) {
+                            OutlinedButton(
+                                onClick = onOpenInBrowser,
+                                border = BorderStroke(1.dp, GalaxyBorder),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Icon(Icons.Filled.OpenInBrowser, contentDescription = null, tint = SakuraPink, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(strings.openInBrowserFallback, style = MaterialTheme.typography.labelSmall, color = StarlightWhite)
+                            }
+                            if (canStreamOnlineFallback && !isUnsupportedCodecFailure) {
+                                TextButton(onClick = onSwitchToEmbed) {
+                                    Text(strings.tryEmbedMode, style = MaterialTheme.typography.labelSmall, color = SakuraPink)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Auto-play next episode countdown
+        if (autoPlayCountdown > 0 && hasNext && !isInPipMode) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = GalaxySurface.copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, NeonMagenta),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "${strings.autoPlayNextIn} ${autoPlayCountdown}s",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = SakuraPink
+                    )
+                    Text(
+                        text = nextEpisodeTitle.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StarlightWhite,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { autoPlayCountdown = -1 }) {
+                            Text(strings.cancel, color = LavenderMuted)
+                        }
+                        GradientButton(
+                            text = strings.skipNow,
+                            onClick = {
+                                autoPlayCountdown = -1
+                                onNextEpisode()
+                            },
+                            modifier = Modifier.height(34.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Controls Overlay INSIDE the 16:9 / Fullscreen box (forced visible while loading/buffering)
+        AnimatedVisibility(
+            visible = effectiveControlsVisible && !isInPipMode && errorMessage == null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150))
+        ) {
+            if (isLocked) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    IconButton(
+                        onClick = { isLocked = false },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(14.dp)
+                            .clip(CircleShape)
+                            .background(MidnightBg.copy(alpha = 0.8f))
+                    ) {
+                        Icon(Icons.Filled.Lock, contentDescription = strings.tapToUnlock, tint = NeonMagenta)
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(PlayerGradientScrim)
+                ) {
+                    // Top Bar inside video box
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("player_back_button")) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = StarlightWhite)
+                        }
+                        Text(
+                            text = if (isFullscreen) "$animeTitle • $episodeTitle" else episodeTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = StarlightWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isFullscreen) {
+                            IconButton(onClick = onToggleDebugOverlay) {
+                                Icon(Icons.Filled.BugReport, contentDescription = strings.debugOverlay, tint = if (showDebugOverlay) NeonMagenta else StarlightWhite)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                IconButton(onClick = onEnterPip) {
+                                    Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "PiP", tint = StarlightWhite)
+                                }
+                            }
+                            IconButton(onClick = onOpenReport) {
+                                Icon(Icons.Filled.Flag, contentDescription = strings.reportBrokenLink, tint = StarlightWhite)
+                            }
+                            IconButton(onClick = { isLocked = true }) {
+                                Icon(Icons.Filled.LockOpen, contentDescription = "Lock", tint = StarlightWhite)
+                            }
+                        } else {
+                            Box {
+                                IconButton(onClick = { showMoreMenu = true }) {
+                                    Icon(Icons.Filled.MoreVert, contentDescription = strings.moreOptions, tint = StarlightWhite)
+                                }
+                                DropdownMenu(
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false },
+                                    modifier = Modifier.background(GalaxySurface)
+                                ) {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        DropdownMenuItem(
+                                            text = { Text("Picture-in-Picture", color = StarlightWhite) },
+                                            leadingIcon = { Icon(Icons.Filled.PictureInPictureAlt, null, tint = SakuraPink) },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                onEnterPip()
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(strings.controlsLocked, color = StarlightWhite) },
+                                        leadingIcon = { Icon(Icons.Filled.Lock, null, tint = SakuraPink) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            isLocked = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.reportBrokenLink, color = StarlightWhite) },
+                                        leadingIcon = { Icon(Icons.Filled.Flag, null, tint = SakuraPink) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onOpenReport()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.debugOverlay, color = StarlightWhite) },
+                                        leadingIcon = { Icon(Icons.Filled.BugReport, null, tint = if (showDebugOverlay) NeonMagenta else SakuraPink) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onToggleDebugOverlay()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Center Transport Controls (Always enabled & visible during loading, with circular ring spinner)
+                    val iconSize = if (isFullscreen) 34.dp else 28.dp
+                    val playBtnSize = if (isFullscreen) 60.dp else 48.dp
+                    val showPauseIcon = computeShouldShowPauseIcon(
+                        isPlaying = isPlaying,
+                        isLoadingOrBuffering = isSpinning,
+                        autoplayWhenReady = autoplayWhenReady
+                    )
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(if (isFullscreen) 18.dp else 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isFullscreen) {
+                                IconButton(onClick = onPrevEpisode, enabled = hasPrev) {
+                                    Icon(
+                                        Icons.Filled.SkipPrevious,
+                                        contentDescription = strings.prevEpisode,
+                                        tint = if (hasPrev) StarlightWhite else LavenderMuted.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(iconSize)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { skipByDelta(-10_000L) },
+                                modifier = Modifier.testTag("player_replay_10")
+                            ) {
+                                Icon(Icons.Filled.Replay10, contentDescription = "-10s", tint = StarlightWhite, modifier = Modifier.size(iconSize))
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(playBtnSize + 12.dp)
+                            ) {
+                                if (isSpinning) {
+                                    CircularProgressIndicator(
+                                        color = SakuraPink,
+                                        trackColor = StarlightWhite.copy(alpha = 0.25f),
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier
+                                            .size(playBtnSize + 10.dp)
+                                            .testTag("player_loading_spinner")
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(playBtnSize)
+                                        .clip(CircleShape)
+                                        .background(BrandGradientBrush)
+                                        .clickable(onClick = ::handlePlayPauseClick)
+                                        .testTag("player_play_pause_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (showPauseIcon) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                        contentDescription = if (showPauseIcon) strings.pause else strings.play,
+                                        tint = StarlightWhite,
+                                        modifier = Modifier.size(if (isFullscreen) 34.dp else 28.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { skipByDelta(10_000L) },
+                                modifier = Modifier.testTag("player_forward_10")
+                            ) {
+                                Icon(Icons.Filled.Forward10, contentDescription = "+10s", tint = StarlightWhite, modifier = Modifier.size(iconSize))
+                            }
+                            if (isFullscreen) {
+                                IconButton(onClick = onNextEpisode, enabled = hasNext) {
+                                    Icon(
+                                        Icons.Filled.SkipNext,
+                                        contentDescription = strings.nextEpisode,
+                                        tint = if (hasNext) StarlightWhite else LavenderMuted.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(iconSize)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isSpinning) {
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = MidnightBg.copy(alpha = 0.78f),
+                                modifier = Modifier.testTag("player_loading_status_pill")
+                            ) {
+                                Text(
+                                    text = if (isSlowLoadingNotice) strings.slowConnectionStillLoading else strings.loading,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isSlowLoadingNotice) SakuraPink else StarlightWhite,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Isolated Bottom Timeline + Controls (position ticks NEVER recompose parent Watch page!)
+                    PlayerSeekAndTimeBar(
+                        exoPlayer = exoPlayer,
+                        episodeId = episodeId,
+                        mediaUrl = mediaUrl,
+                        durationMs = durationMs,
+                        isPlaying = isPlaying,
+                        isLoading = isSpinning,
+                        isSeeking = isSeeking,
+                        isSeekable = effectiveSeekable,
+                        playbackSpeed = playbackSpeed,
+                        selectedSource = selectedSource,
+                        sources = sources,
+                        isFullscreen = isFullscreen,
+                        showSpeedMenu = showSpeedMenu,
+                        showQualityMenu = showQualityMenu,
+                        strings = strings,
+                        onSeekRequested = ::performSeek,
+                        onSetSeeking = { isSeeking = it },
+                        onShowSpeedMenu = { showSpeedMenu = it },
+                        onSelectSpeed = { spd ->
+                            playbackSpeed = spd
+                            exoPlayer.setPlaybackSpeed(spd)
+                            showSpeedMenu = false
+                        },
+                        onShowQualityMenu = { showQualityMenu = it },
+                        onSelectSource = { src ->
+                            if (src != selectedSource) {
+                                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                val keepPlay = exoPlayer.playWhenReady || exoPlayer.isPlaying
+                                onSelectSource(src, pos, keepPlay)
+                            }
+                            showQualityMenu = false
+                        },
+                        onToggleFullscreen = onToggleFullscreen,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+
+        // Player Debug Overlay (OFF by default; toggle via Settings > Developer or long-pressing episode title)
+        if (showDebugOverlay && !isInPipMode) {
+            PlayerDebugOverlay(
+                exoPlayer = exoPlayer,
+                episodeId = episodeId,
+                playerState = playerState,
+                exoPlaybackState = exoPlaybackState,
+                mediaUrl = mediaUrl,
+                isOfflineFile = isOfflineFile,
+                durationMs = durationMs,
+                videoWidth = videoWidth,
+                videoHeight = videoHeight,
+                recreateAttempt = recreateAttempt,
+                isSeekable = effectiveSeekable,
+                linkCheckResult = linkCheckResult,
+                errorCodeName = errorCodeName,
+                errorMessage = errorMessage,
+                lastEventName = lastEventName,
+                recentEvents = recentEvents,
+                offlineTestDiag = offlineTestDiag,
+                onTestDownload = { offlineTestDiag = onInspectOfflineFile(downloadedEntry) },
+                onClose = onToggleDebugOverlay,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 8.dp, top = 40.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerSeekAndTimeBar(
+    exoPlayer: ExoPlayer,
+    episodeId: String,
+    mediaUrl: String,
+    durationMs: Long,
+    isPlaying: Boolean,
+    isLoading: Boolean,
+    isSeeking: Boolean,
+    isSeekable: Boolean,
+    playbackSpeed: Float,
+    selectedSource: VideoSource,
+    sources: List<VideoSource>,
+    isFullscreen: Boolean,
+    showSpeedMenu: Boolean,
+    showQualityMenu: Boolean,
+    strings: AppStrings,
+    onSeekRequested: (Long) -> Unit,
+    onSetSeeking: (Boolean) -> Unit,
+    onShowSpeedMenu: (Boolean) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onShowQualityMenu: (Boolean) -> Unit,
+    onSelectSource: (VideoSource) -> Unit,
+    onToggleFullscreen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var positionMs by remember(episodeId, mediaUrl) { mutableLongStateOf(0L) }
+    var bufferedMs by remember(episodeId, mediaUrl) { mutableLongStateOf(0L) }
+    var dragPreviewMs by remember(episodeId, mediaUrl) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(exoPlayer, episodeId, mediaUrl, isPlaying, isSeeking) {
+        while (true) {
+            if (!isSeeking) {
+                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            }
+            bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
+            delay(if (isPlaying) 120L else 400L)
+        }
+    }
+
+    val hasValidDuration = durationMs > 0L
+    val maxMs = durationMs.coerceAtLeast(1L).toFloat()
+    val displayPos = if (isSeeking) dragPreviewMs else positionMs.toFloat().coerceIn(0f, maxMs)
+    val bufferedFrac = if (hasValidDuration) (bufferedMs.toFloat() / maxMs).coerceIn(0f, 1f) else 0f
+
+    Column(modifier = modifier) {
+        Box(modifier = Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.5.dp)
+                    .padding(horizontal = 8.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(StarlightWhite.copy(alpha = 0.22f))
+            ) {
+                if (!hasValidDuration && isLoading) {
+                    LinearProgressIndicator(
+                        color = NeonMagenta,
+                        trackColor = Color.Transparent,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(bufferedFrac)
+                            .fillMaxHeight()
+                            .background(SakuraPink.copy(alpha = 0.55f))
+                    )
+                }
+            }
+
+            Slider(
+                value = if (hasValidDuration) displayPos else 0f,
+                onValueChange = {
+                    if (hasValidDuration && isSeekable) {
+                        onSetSeeking(true)
+                        dragPreviewMs = it
+                    }
+                },
+                onValueChangeFinished = {
+                    if (hasValidDuration && isSeekable) {
+                        onSeekRequested(dragPreviewMs.toLong())
+                    }
+                },
+                enabled = hasValidDuration && isSeekable,
+                valueRange = 0f..maxMs,
+                colors = SliderDefaults.colors(
+                    thumbColor = NeonMagenta,
+                    activeTrackColor = NeonMagenta,
+                    inactiveTrackColor = Color.Transparent,
+                    disabledThumbColor = SakuraPink.copy(alpha = 0.65f),
+                    disabledActiveTrackColor = NeonMagenta.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.testTag("player_seek_bar")
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${formatMillis(displayPos.toLong())} / ${if (hasValidDuration) formatMillis(durationMs) else "--:--"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = StarlightWhite,
+                modifier = Modifier.testTag("player_time_label")
+            )
+            Spacer(Modifier.weight(1f))
+
+            // Speed Selector
+            Box {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onShowSpeedMenu(true) }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Speed, contentDescription = strings.speed, tint = SakuraPink, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("${playbackSpeed}x", color = StarlightWhite, style = MaterialTheme.typography.labelSmall)
+                }
+                DropdownMenu(
+                    expanded = showSpeedMenu,
+                    onDismissRequest = { onShowSpeedMenu(false) },
+                    modifier = Modifier.background(GalaxySurface)
+                ) {
+                    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
+                        DropdownMenuItem(
+                            text = { Text("${spd}x", color = if (spd == playbackSpeed) NeonMagenta else StarlightWhite) },
+                            onClick = { onSelectSpeed(spd) }
+                        )
+                    }
+                }
+            }
+
+            // Quality Selector
+            if (sources.isNotEmpty()) {
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onShowQualityMenu(true) }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.HighQuality, contentDescription = strings.quality, tint = SakuraPink, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(selectedSource.quality, color = StarlightWhite, style = MaterialTheme.typography.labelSmall)
+                    }
+                    DropdownMenu(
+                        expanded = showQualityMenu,
+                        onDismissRequest = { onShowQualityMenu(false) },
+                        modifier = Modifier.background(GalaxySurface)
+                    ) {
+                        sources.forEach { src ->
+                            DropdownMenuItem(
+                                text = { Text(src.quality, color = if (src == selectedSource) NeonMagenta else StarlightWhite) },
+                                onClick = { onSelectSource(src) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onToggleFullscreen,
+                modifier = Modifier.size(36.dp).testTag("player_fullscreen_button")
+            ) {
+                Icon(
+                    imageVector = if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                    contentDescription = "Fullscreen",
+                    tint = StarlightWhite,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoPosterFallback(
+    episodeThumbnailUrl: String,
+    animePosterUrl: String,
+    episodeTitle: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var thumbFailed by remember(episodeThumbnailUrl) { mutableStateOf(episodeThumbnailUrl.isBlank()) }
+    var posterFailed by remember(animePosterUrl) { mutableStateOf(animePosterUrl.isBlank()) }
+
+    val activeUrl = when {
+        !thumbFailed -> episodeThumbnailUrl
+        !posterFailed -> animePosterUrl
+        else -> ""
+    }
+
+    Box(
+        modifier = modifier.background(PosterFallbackRadial),
+        contentAlignment = Alignment.Center
+    ) {
+        if (activeUrl.isNotBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(activeUrl)
+                    .size(560, 315)
+                    .precision(Precision.INEXACT)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .crossfade(false)
+                    .build(),
+                contentDescription = episodeTitle,
+                contentScale = ContentScale.Crop,
+                onError = {
+                    if (!thumbFailed && activeUrl == episodeThumbnailUrl) {
+                        thumbFailed = true
+                    } else if (!posterFailed && activeUrl == animePosterUrl) {
+                        posterFailed = true
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Image(
+                painter = painterResource(R.drawable.app_logo),
+                contentDescription = episodeTitle,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape),
+                alpha = 0.7f
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerDebugOverlay(
+    exoPlayer: ExoPlayer,
+    episodeId: String,
+    playerState: PlayerUiState,
+    exoPlaybackState: Int,
+    mediaUrl: String,
+    isOfflineFile: Boolean,
+    durationMs: Long,
+    videoWidth: Int,
+    videoHeight: Int,
+    recreateAttempt: Int,
+    isSeekable: Boolean,
+    linkCheckResult: LinkTestResult?,
+    errorCodeName: String?,
+    errorMessage: String?,
+    lastEventName: String,
+    recentEvents: List<String>,
+    offlineTestDiag: OfflineFileDiagnostics?,
+    onTestDownload: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var posSec by remember { mutableLongStateOf(0L) }
+    var bufSec by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(exoPlayer) {
+        while (true) {
+            posSec = (exoPlayer.currentPosition / 1000L).coerceAtLeast(0L)
+            bufSec = (exoPlayer.bufferedPosition / 1000L).coerceAtLeast(0L)
+            delay(350L)
+        }
+    }
+
+    val exoLabel = when (exoPlaybackState) {
+        Player.STATE_IDLE -> "IDLE"
+        Player.STATE_BUFFERING -> "BUFFERING"
+        Player.STATE_READY -> "READY"
+        Player.STATE_ENDED -> "ENDED"
+        else -> "?"
+    }
+    val shortSrc = if (mediaUrl.length > 42) "${mediaUrl.take(22)}...${mediaUrl.takeLast(16)}" else mediaUrl
+    val srcType = when {
+        isOfflineFile -> "offline-file"
+        mediaUrl.lowercase().contains(".m3u8") -> "HLS(.m3u8)"
+        else -> "direct"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color.Black.copy(alpha = 0.84f),
+        border = BorderStroke(1.dp, NeonPurple.copy(alpha = 0.7f)),
+        modifier = modifier
+            .width(280.dp)
+            .testTag("player_debug_overlay")
+    ) {
+        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "PLAYER DEBUG",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                    color = NeonMagenta,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Test download",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = SakuraPink,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(NeonPurple.copy(alpha = 0.35f))
+                        .clickable(onClick = onTestDownload)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "Close debug",
+                    tint = StarlightWhite,
+                    modifier = Modifier.size(14.dp).clickable(onClick = onClose)
+                )
+            }
+            DebugLine("ep", "$episodeId (recreate=$recreateAttempt)")
+            DebugLine("src", shortSrc)
+            DebugLine("type", srcType)
+            DebugLine("state", "${playerState.name} (exo=$exoLabel) ${videoWidth}x${videoHeight}")
+            DebugLine("time", "${posSec}s / ${durationMs / 1000L}s (buf=${bufSec}s)")
+            DebugLine("seekable", "exo=${exoPlayer.isCurrentMediaItemSeekable} range=$isSeekable")
+            if (linkCheckResult != null) {
+                DebugLine("http", "${linkCheckResult.statusCode} 206=${linkCheckResult.isSeekable} cors=${linkCheckResult.corsOk} ${linkCheckResult.contentType}")
+            }
+            DebugLine("event", lastEventName)
+            if (recentEvents.isNotEmpty()) {
+                DebugLine("trace", recentEvents.joinToString(" -> "))
+            }
+            if (errorCodeName != null || errorMessage != null) {
+                DebugLine("error", "${errorCodeName.orEmpty()} ${errorMessage.orEmpty()}", color = CrimsonError)
+            }
+            if (offlineTestDiag != null) {
+                val mb = String.format(Locale.US, "%.2f MB", offlineTestDiag.fileSizeBytes / (1024.0 * 1024.0))
+                DebugLine(
+                    "dlCheck",
+                    "ok=${offlineTestDiag.isPlayable} $mb ${offlineTestDiag.mimeType} ${offlineTestDiag.resolution}",
+                    color = if (offlineTestDiag.isPlayable) EmeraldSuccess else CrimsonError
+                )
+                offlineTestDiag.error?.let { DebugLine("dlErr", it, color = CrimsonError) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebugLine(label: String, value: String, color: Color = StarlightWhite) {
+    Text(
+        text = "$label: $value",
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontFamily = FontFamily.Monospace,
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp
+        ),
+        color = color,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun EmbedFramePlayer(
+    url: String,
+    episodeTitle: String,
+    isFullscreen: Boolean,
+    isInPipMode: Boolean,
+    strings: AppStrings,
+    onBack: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onOpenReport: () -> Unit,
+    onOpenInBrowser: () -> Unit
+) {
+    val context = LocalContext.current
+    val webViewSupported = remember { DeviceCapabilityDetector.isWebViewAvailable(context) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewFailed by remember(url) { mutableStateOf(!webViewSupported) }
+    var reloadNonce by remember(url) { mutableIntStateOf(0) }
+    val initialHost = remember(url) { Uri.parse(url).host.orEmpty() }
+
+    Column(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        if (!isInPipMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(GalaxySurface)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = StarlightWhite)
+                }
+                Text(
+                    text = episodeTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = StarlightWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!webViewFailed) {
+                    IconButton(onClick = { webViewRef?.reload() }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Reload", tint = StarlightWhite)
+                    }
+                }
+                IconButton(onClick = onOpenReport, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.Flag, contentDescription = strings.reportBrokenLink, tint = SakuraPink)
+                }
+                IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                        contentDescription = "Fullscreen",
+                        tint = StarlightWhite
+                    )
+                }
+            }
+        }
+
+        if (webViewFailed) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Filled.Warning, contentDescription = null, tint = CrimsonError, modifier = Modifier.size(30.dp))
+                    Text(
+                        text = strings.webViewUnavailable,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = StarlightWhite
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (webViewSupported) {
+                            OutlinedButton(onClick = {
+                                webViewFailed = false
+                                reloadNonce += 1
+                            }) {
+                                Text(strings.retry, color = SakuraPink)
+                            }
+                        }
+                        GradientButton(
+                            text = strings.openInBrowserFallback,
+                            onClick = onOpenInBrowser,
+                            modifier = Modifier.height(38.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            key(url, reloadNonce) {
+                AndroidView(
+                    factory = { ctx ->
+                        runCatching {
+                            WebView(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                settings.apply {
+                                    javaScriptEnabled = true
+                                    domStorageEnabled = true
+                                    mediaPlaybackRequiresUserGesture = false
+                                    cacheMode = WebSettings.LOAD_DEFAULT
+                                    useWideViewPort = true
+                                    loadWithOverviewMode = true
+                                    setSupportMultipleWindows(false)
+                                    javaScriptCanOpenWindowsAutomatically = false
+                                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                }
+                                webChromeClient = WebChromeClient()
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean {
+                                        val reqUri = request?.url ?: return true
+                                        val scheme = reqUri.scheme.orEmpty().lowercase()
+                                        if (scheme != "http" && scheme != "https") return true
+                                        val reqHost = reqUri.host.orEmpty()
+                                        return initialHost.isNotBlank() && !reqHost.endsWith(initialHost)
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?
+                                    ) {
+                                        if (request?.isForMainFrame == true) {
+                                            webViewFailed = true
+                                        }
+                                    }
+
+                                    override fun onRenderProcessGone(
+                                        view: WebView?,
+                                        detail: RenderProcessGoneDetail?
+                                    ): Boolean {
+                                        webViewFailed = true
+                                        return true
+                                    }
+                                }
+                                tag = url
+                                loadUrl(url)
+                                webViewRef = this
+                            }
+                        }.getOrElse {
+                            webViewFailed = true
+                            android.view.View(ctx)
+                        }
+                    },
+                    onRelease = { view ->
+                        if (view is WebView) {
+                            runCatching {
+                                view.stopLoading()
+                                view.loadUrl("about:blank")
+                                view.clearHistory()
+                                view.removeAllViews()
+                                view.destroy()
+                            }
+                        }
+                        if (webViewRef === view) webViewRef = null
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+internal fun shouldRevealVideoSurface(
+    firstFrameRendered: Boolean,
+    isPlaying: Boolean,
+    playbackStateReady: Boolean = true,
+    videoWidth: Int,
+    videoHeight: Int
+): Boolean = playbackStateReady && videoWidth > 0 && videoHeight > 0 && (firstFrameRendered || isPlaying)
+
+internal fun shouldShowControlsDuringPlayback(
+    controlsVisible: Boolean,
+    isPlaying: Boolean,
+    isLoadingOrBuffering: Boolean,
+    isLocked: Boolean
+): Boolean = controlsVisible || (isLoadingOrBuffering && !isLocked)
+
+internal fun computeShouldShowPauseIcon(
+    isPlaying: Boolean,
+    isLoadingOrBuffering: Boolean,
+    autoplayWhenReady: Boolean
+): Boolean = isPlaying || (isLoadingOrBuffering && autoplayWhenReady)
+
+internal fun isZeroVideoDimensionsWithAudio(
+    isPlaying: Boolean,
+    videoWidth: Int,
+    videoHeight: Int,
+    hasAudioTrack: Boolean
+): Boolean = isPlaying && hasAudioTrack && (videoWidth <= 0 || videoHeight <= 0)
+
+internal fun clampSeekTargetMs(
+    targetMs: Long,
+    durationMs: Long,
+    edgeGuardMs: Long = 250L
+): Long {
+    val dur = durationMs.coerceAtLeast(0L)
+    return if (dur > edgeGuardMs) targetMs.coerceIn(0L, dur - edgeGuardMs) else targetMs.coerceAtLeast(0L)
+}
+
+internal fun pickInitialSource(sources: List<VideoSource>, isSlowConnection: Boolean): VideoSource {
+    if (sources.isEmpty()) return VideoSource(quality = "Auto", url = "", type = "direct")
+    if (isSlowConnection) {
+        return sources.firstOrNull { it.quality == "360p" }
+            ?: sources.firstOrNull { it.quality == "480p" }
+            ?: sources.first()
+    }
+    return sources.firstOrNull { it.quality == "Auto" }
+        ?: sources.firstOrNull { it.quality == "720p" }
+        ?: sources.firstOrNull { it.quality == "1080p" }
+        ?: sources.first()
+}
+
+internal fun findLowerQualitySource(sources: List<VideoSource>, current: VideoSource): VideoSource? {
+    val rank = mapOf("1080p" to 4, "720p" to 3, "480p" to 2, "360p" to 1, "Auto" to 3)
+    val curRank = rank[current.quality] ?: 3
+    return sources
+        .filter { it != current && (rank[it.quality] ?: 0) < curRank }
+        .maxByOrNull { rank[it.quality] ?: 0 }
+}
+
+internal fun formatMillis(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hrs > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
+    } else {
+        String.format(Locale.US, "%02d:%02d", mins, secs)
+    }
+}
