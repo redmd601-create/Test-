@@ -809,10 +809,10 @@ private fun BannerCarousel(
 
     val bannerFling = PagerDefaults.flingBehavior(
         state = pagerState,
-        pagerSnapDistance = PagerSnapDistance.atMost(1),
-        snapPositionalThreshold = 0.22f,
+        pagerSnapDistance = PagerSnapDistance.atMost(2),
+        snapPositionalThreshold = 0.20f,
         snapAnimationSpec = spring(
-            stiffness = Spring.StiffnessMediumLow,
+            stiffness = 750f,
             dampingRatio = Spring.DampingRatioNoBouncy
         )
     )
@@ -879,8 +879,7 @@ private fun BannerCarousel(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .clip(BannerCtaShape)
-                            .background(BrandGradientBrush)
+                            .background(BrandGradientBrush, BannerCtaShape)
                             .padding(horizontal = 16.dp, vertical = 9.dp)
                     ) {
                         if (banner.actionType == "anime") {
@@ -977,7 +976,6 @@ private fun ContinueWatchingCard(
             .width(172.dp)
             .clip(ContinueCardShape)
             .background(GalaxySurface)
-            .border(1.dp, GalaxyBorder, ContinueCardShape)
             .then(clickModifier)
     ) {
         Box(
@@ -990,27 +988,25 @@ private fun ContinueWatchingCard(
                 contentDescription = item.animeTitle,
                 targetWidthPx = 280,
                 targetHeightPx = 160,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(ContinueOverlayColor)
+                    }
             )
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(ContinueOverlayColor),
+                    .size(38.dp)
+                    .align(Alignment.Center)
+                    .background(BrandGradientBrush, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(BrandGradientBrush),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        tint = StarlightWhite
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = StarlightWhite
+                )
             }
         }
         LinearProgressIndicator(

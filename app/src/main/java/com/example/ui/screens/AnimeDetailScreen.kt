@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -548,28 +549,26 @@ private fun EpisodeRowCard(
                         contentDescription = episode.title,
                         targetWidthPx = 220,
                         targetHeightPx = 136,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(EpisodeThumbOverlayBg)
+                            }
                     )
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(EpisodeThumbOverlayBg),
+                            .size(30.dp)
+                            .align(Alignment.Center)
+                            .background(BrandGradientBrush, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(BrandGradientBrush),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = null,
-                                tint = StarlightWhite,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = StarlightWhite,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     Box(
                         modifier = Modifier

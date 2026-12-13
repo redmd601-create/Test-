@@ -435,10 +435,14 @@ fun GalaxyAsyncImage(
     targetWidthPx: Int = 360,
     targetHeightPx: Int = 540
 ) {
+    if (url.isBlank()) {
+        Box(modifier = modifier.background(GalaxySurfaceVariant))
+        return
+    }
     val context = LocalContext.current
     val request = remember(url, targetWidthPx, targetHeightPx) {
         ImageRequest.Builder(context)
-            .data(url.ifBlank { null })
+            .data(url)
             .size(targetWidthPx, targetHeightPx)
             .precision(Precision.INEXACT)
             .allowRgb565(true)
@@ -475,9 +479,7 @@ fun PosterCard(
         Modifier.clickable { onAnimeClick(anime.id) }
     }
     val posterBoxModifier = if (cardHeight != null) {
-        Modifier
-            .fillMaxWidth()
-            .height(cardHeight)
+        Modifier.size(cardWidth, cardHeight)
     } else {
         Modifier
             .fillMaxWidth()
@@ -529,7 +531,6 @@ fun PosterCard(
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
         Text(
             text = anime.title,
             style = MaterialTheme.typography.labelLarge,
@@ -537,7 +538,7 @@ fun PosterCard(
             minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp)
+            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp)
         )
     }
 }

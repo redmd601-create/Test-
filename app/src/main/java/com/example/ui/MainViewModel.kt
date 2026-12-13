@@ -357,10 +357,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun prewarmPosterImages(animeList: List<AnimeItem>) {
         if (animeList.isEmpty()) return
-        val urls = animeList
-            .take(30)
-            .mapNotNull { it.posterUrl.trim().takeIf(String::isNotBlank) }
-        enqueueImagePrewarm(urls, widthPx = 220, heightPx = 330, initialDelayMs = 700L)
+        val seen = LinkedHashSet<String>(64)
+        for (item in animeList.take(30)) {
+            val u = item.posterUrl.trim()
+            if (u.isNotBlank()) seen.add(u)
+        }
+        val cats = _categories.value
+        for (cat in cats) {
+            var count = 0
+            for (item in animeList) {
+                if (item.categoryIds.contains(cat.id)) {
+                    val u = item.posterUrl.trim()
+                    if (u.isNotBlank()) seen.add(u)
+                    count++
+                    if (count >= 5 || seen.size >= 64) break
+                }
+            }
+            if (seen.size >= 64) break
+        }
+        enqueueImagePrewarm(seen.toList(), widthPx = 220, heightPx = 330, initialDelayMs = 650L)
     }
 
     private fun enqueueImagePrewarm(

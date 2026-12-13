@@ -269,8 +269,7 @@ fun ProfileScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(ProfileCardShape)
-                    .background(GalaxySurface)
+                    .background(GalaxySurface, ProfileCardShape)
                     .border(1.dp, GalaxyBorder, ProfileCardShape)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -300,8 +299,7 @@ fun ProfileScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(ProfileCardShape)
-                    .background(GalaxySurface)
+                    .background(GalaxySurface, ProfileCardShape)
                     .border(1.dp, GalaxyBorder, ProfileCardShape)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -327,8 +325,7 @@ fun ProfileScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(ProfileCardShape)
-                        .background(GalaxySurface)
+                        .background(GalaxySurface, ProfileCardShape)
                         .border(1.dp, GalaxyBorder, ProfileCardShape)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -353,8 +350,7 @@ fun ProfileScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(ProfileCardShape)
-                        .background(GalaxySurface)
+                        .background(GalaxySurface, ProfileCardShape)
                         .border(1.dp, GalaxyBorder, ProfileCardShape)
                         .padding(14.dp)
                 ) {
