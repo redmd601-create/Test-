@@ -38,22 +38,6 @@ fun MyListScreen(
     onOpenLogin: () -> Unit,
     onOpenAnime: (String) -> Unit
 ) {
-    var pageLimit by remember { mutableIntStateOf(20) }
-    val pagedItems = remember(myListAnime, pageLimit) {
-        myListAnime.take(pageLimit)
-    }
-    val shouldLoadMore by remember(myListAnime.size, pageLimit) {
-        derivedStateOf {
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisible >= (pagedItems.size - 6).coerceAtLeast(0)
-        }
-    }
-    LaunchedEffect(shouldLoadMore, myListAnime.size) {
-        if (shouldLoadMore && pageLimit < myListAnime.size) {
-            pageLimit += 20
-        }
-    }
-
     Column(
         modifier = Modifier.fillMaxSize()
     ) {
@@ -87,9 +71,10 @@ fun MyListScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(pagedItems, key = { it.id }, contentType = { "poster_card" }) { anime ->
+                items(myListAnime, key = { it.id }, contentType = { "poster_card" }) { anime ->
                     PosterCard(
                         anime = anime,
+                        cardHeight = null,
                         isNew = newAnimeIds.contains(anime.id),
                         newBadgeText = strings.newBadge,
                         onAnimeClick = onOpenAnime,

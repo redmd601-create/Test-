@@ -123,13 +123,19 @@ fun AppLogoView(
             .border(1.5.dp, NeonPurple.copy(alpha = 0.85f), RoundedCornerShape(cornerRadius))
     ) {
         if (logoUrl.isNotBlank()) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
+            val context = LocalContext.current
+            val logoRequest = remember(logoUrl) {
+                ImageRequest.Builder(context)
                     .data(logoUrl)
+                    .allowRgb565(true)
+                    .crossfade(false)
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .diskCachePolicy(CachePolicy.ENABLED)
-                    .size(256, 256)
-                    .build(),
+                    .size(192, 192)
+                    .build()
+            }
+            AsyncImage(
+                model = logoRequest,
                 placeholder = painterResource(R.drawable.app_logo),
                 error = painterResource(R.drawable.app_logo),
                 contentDescription = AppConfig.APP_NAME,
@@ -459,6 +465,7 @@ fun PosterCard(
     onAnimeClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     cardWidth: Dp = 122.dp,
+    cardHeight: Dp? = 183.dp,
     isNew: Boolean = false
 ) {
     val ratingText = remember(anime.rating) {
@@ -466,6 +473,15 @@ fun PosterCard(
     }
     val clickModifier = remember(anime.id, onAnimeClick) {
         Modifier.clickable { onAnimeClick(anime.id) }
+    }
+    val posterBoxModifier = if (cardHeight != null) {
+        Modifier
+            .fillMaxWidth()
+            .height(cardHeight)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(2f / 3f)
     }
 
     Column(
@@ -475,12 +491,9 @@ fun PosterCard(
             .testTag("poster_card_${anime.id}")
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
+            modifier = posterBoxModifier
                 .clip(PosterCardShape)
                 .background(GalaxySurface)
-                .border(1.dp, GalaxyBorder, PosterCardShape)
         ) {
             GalaxyAsyncImage(
                 url = anime.posterUrl,
@@ -521,6 +534,7 @@ fun PosterCard(
             text = anime.title,
             style = MaterialTheme.typography.labelLarge,
             color = StarlightWhite,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp)

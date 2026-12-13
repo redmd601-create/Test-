@@ -11,6 +11,7 @@ import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -161,15 +163,16 @@ class MainActivity : ComponentActivity() {
                 .allowRgb565(true)
                 .crossfade(false)
                 .respectCacheHeaders(false)
+                .bitmapFactoryMaxParallelism(if (isLowEnd) 1 else 2)
                 .memoryCache {
                     MemoryCache.Builder(applicationContext)
-                        .maxSizePercent(if (isLowEnd) 0.18 else 0.25)
+                        .maxSizePercent(if (isLowEnd) 0.22 else 0.28)
                         .build()
                 }
                 .diskCache {
                     DiskCache.Builder()
                         .directory(applicationContext.cacheDir.resolve("image_cache"))
-                        .maxSizeBytes(if (isLowEnd) 50L * 1024 * 1024 else 100L * 1024 * 1024)
+                        .maxSizeBytes(if (isLowEnd) 80L * 1024 * 1024 else 150L * 1024 * 1024)
                         .build()
                 }
                 .build()
@@ -227,7 +230,10 @@ private fun AnimeGalaxyRoot(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val backStack = remember { mutableStateListOf<AppScreen>(AppScreen.Tabs(MainTab.HOME)) }
-    val homeListState = rememberLazyListState()
+    @OptIn(ExperimentalFoundationApi::class)
+    val homePrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 5) }
+    @OptIn(ExperimentalFoundationApi::class)
+    val homeListState = rememberLazyListState(prefetchStrategy = homePrefetchStrategy)
     val myListGridState = rememberLazyGridState()
     val saveableStateHolder = rememberSaveableStateHolder()
     var showLoginPromptDialog by remember { mutableStateOf(false) }

@@ -394,12 +394,11 @@ fun ProfileScreen(
         }
 
         item(key = "version_row", contentType = "version_row") {
-            Surface(
-                shape = ProfileCardShape,
-                color = GalaxySurface,
-                border = BorderStroke(1.dp, GalaxyBorder),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(GalaxySurface, ProfileCardShape)
+                    .border(1.dp, GalaxyBorder, ProfileCardShape)
                     .testTag("settings_version_row")
             ) {
                 Text(

@@ -5,6 +5,9 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.Coil
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.data.BannedUserException
 import com.example.data.EpisodeDownloadManager
 import com.example.data.FirebaseService
@@ -89,6 +92,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     private val prefetchedIds = mutableSetOf<String>()
+    private val prewarmedImageKeys = mutableSetOf<String>()
 
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
@@ -268,6 +272,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             firebase.observeBanners().collectLatest { list ->
                 _banners.value = list
                 prefs.cacheCatalogSnapshot(banners = list)
+                prewarmBannerImages(list)
             }
         }
 
@@ -285,6 +290,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _animeList.value = list
                 _isInitialCatalogLoading.value = false
                 prefs.cacheCatalogSnapshot(animeList = list, maxAnimeItems = 100)
+                prewarmPosterImages(list)
             }
         }
 
@@ -339,6 +345,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         episodeCache[animeId] = map
                     }
                 }
+            }
+        }
+    }
+
+    private fun prewarmBannerImages(banners: List<BannerItem>) {
+        if (banners.isEmpty()) return
+        val urls = banners.mapNotNull { it.imageUrl.trim().takeIf(String::isNotBlank) }
+        enqueueImagePrewarm(urls, widthPx = 560, heightPx = 315, initialDelayMs = 450L)
+    }
+
+    private fun prewarmPosterImages(animeList: List<AnimeItem>) {
+        if (animeList.isEmpty()) return
+        val urls = animeList
+            .take(30)
+            .mapNotNull { it.posterUrl.trim().takeIf(String::isNotBlank) }
+        enqueueImagePrewarm(urls, widthPx = 220, heightPx = 330, initialDelayMs = 700L)
+    }
+
+    private fun enqueueImagePrewarm(
+        urls: List<String>,
+        widthPx: Int,
+        heightPx: Int,
+        initialDelayMs: Long
+    ) {
+        if (urls.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(initialDelayMs)
+            val app = getApplication<Application>()
+            val loader = Coil.imageLoader(app)
+            for (url in urls) {
+                val cacheKey = "${widthPx}x${heightPx}_$url"
+                val shouldQueue = synchronized(prewarmedImageKeys) {
+                    if (prewarmedImageKeys.size >= 160) false
+                    else prewarmedImageKeys.add(cacheKey)
+                }
+                if (!shouldQueue) continue
+                val req = ImageRequest.Builder(app)
+                    .data(url)
+                    .size(widthPx, heightPx)
+                    .precision(Precision.INEXACT)
+                    .allowRgb565(true)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .build()
+                loader.enqueue(req)
             }
         }
     }

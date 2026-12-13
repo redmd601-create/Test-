@@ -5,10 +5,11 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +36,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -165,6 +170,10 @@ fun HomeScreen(
     var activeGridQuery by rememberSaveable { mutableStateOf("") }
     var clearSearchNonce by remember { mutableIntStateOf(0) }
     var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val sectionRowStates = remember { mutableMapOf<String, LazyListState>() }
+    val categoryPillsState = rememberLazyListState()
+    val bannerPagerState = rememberPagerState(pageCount = { banners.size })
 
     val rowItemCap = 12
 
@@ -306,6 +315,7 @@ fun HomeScreen(
                     items(gridMatches, key = { it.id }, contentType = { "poster_card" }) { anime ->
                         PosterCard(
                             anime = anime,
+                            cardHeight = null,
                             newBadgeText = strings.newBadge,
                             isNew = newAnimeIds.contains(anime.id),
                             onAnimeClick = onOpenAnime,
@@ -333,6 +343,7 @@ fun HomeScreen(
                 if (categories.isNotEmpty()) {
                     item(key = "category_chips", contentType = "category_chips") {
                         LazyRow(
+                            state = categoryPillsState,
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -364,6 +375,7 @@ fun HomeScreen(
                     item(key = "banner_carousel", contentType = "banner_carousel") {
                         BannerCarousel(
                             banners = banners,
+                            pagerState = bannerPagerState,
                             watchNowLabel = strings.watchNow,
                             isTabActive = isTabActive,
                             homeScrollInProgressProvider = { homeListState.isScrollInProgress },
@@ -382,10 +394,14 @@ fun HomeScreen(
                 // Continue Watching (logged-in users with history)
                 if (currentUser != null && watchHistory.isNotEmpty() && selectedCategoryId == null) {
                     item(key = "continue_watching", contentType = "continue_watching") {
+                        val continueRowState = remember {
+                            sectionRowStates.getOrPut("continue_watching") { LazyListState() }
+                        }
                         Column {
                             SectionHeader(title = strings.continueWatching)
                             Spacer(Modifier.height(10.dp))
                             LazyRow(
+                                state = continueRowState,
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -421,6 +437,9 @@ fun HomeScreen(
                     if (selectedCategoryId != null) {
                         val activeCat = categories.firstOrNull { it.id == selectedCategoryId }
                         item(key = "filtered_category_grid", contentType = "horizontal_section") {
+                            val filteredRowState = remember(selectedCategoryId) {
+                                sectionRowStates.getOrPut("filtered_${selectedCategoryId}") { LazyListState() }
+                            }
                             Column {
                                 SectionHeader(
                                     title = activeCat?.name ?: strings.allCategories,
@@ -440,6 +459,7 @@ fun HomeScreen(
                                     )
                                 } else {
                                     LazyRow(
+                                        state = filteredRowState,
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
@@ -458,12 +478,16 @@ fun HomeScreen(
                     } else {
                         // Trending / Top Rated
                         item(key = "trending_row", contentType = "horizontal_section") {
+                            val rowState = remember {
+                                sectionRowStates.getOrPut("trending_row") { LazyListState() }
+                            }
                             AnimeHorizontalSection(
                                 title = strings.trendingTopRated,
                                 items = trendingAnime,
                                 newAnimeIds = newAnimeIds,
                                 newBadgeText = strings.newBadge,
                                 seeAllText = strings.seeAll,
+                                rowState = rowState,
                                 onSeeAll = { onOpenCategoryGrid(strings.trendingTopRated, "__trending__") },
                                 onOpenAnime = onOpenAnime
                             )
@@ -471,12 +495,16 @@ fun HomeScreen(
 
                         // Recently Added
                         item(key = "recent_row", contentType = "horizontal_section") {
+                            val rowState = remember {
+                                sectionRowStates.getOrPut("recent_row") { LazyListState() }
+                            }
                             AnimeHorizontalSection(
                                 title = strings.recentlyAdded,
                                 items = recentAnime,
                                 newAnimeIds = newAnimeIds,
                                 newBadgeText = strings.newBadge,
                                 seeAllText = strings.seeAll,
+                                rowState = rowState,
                                 onSeeAll = { onOpenCategoryGrid(strings.recentlyAdded, "__recent__") },
                                 onOpenAnime = onOpenAnime
                             )
@@ -487,12 +515,16 @@ fun HomeScreen(
                             val catAnime = categoryAnimeMap[cat.id].orEmpty()
                             if (catAnime.isNotEmpty()) {
                                 item(key = "cat_${cat.id}", contentType = "horizontal_section") {
+                                    val rowState = remember(cat.id) {
+                                        sectionRowStates.getOrPut("cat_${cat.id}") { LazyListState() }
+                                    }
                                     AnimeHorizontalSection(
                                         title = cat.name,
                                         items = catAnime,
                                         newAnimeIds = newAnimeIds,
                                         newBadgeText = strings.newBadge,
                                         seeAllText = strings.seeAll,
+                                        rowState = rowState,
                                         onSeeAll = { onOpenCategoryGrid(cat.name, cat.id) },
                                         onOpenAnime = onOpenAnime
                                     )
@@ -751,14 +783,13 @@ private fun HomeCategoryPill(
 @Composable
 private fun BannerCarousel(
     banners: List<BannerItem>,
+    pagerState: PagerState,
     watchNowLabel: String,
     isTabActive: Boolean,
     homeScrollInProgressProvider: () -> Boolean,
     onOpenAnime: (String) -> Unit,
     onOpenExternalLink: (String) -> Unit
 ) {
-    val pagerState = rememberPagerState(pageCount = { banners.size })
-
     LaunchedEffect(banners.size, isTabActive) {
         if (banners.size > 1 && isTabActive) {
             while (true) {
@@ -768,7 +799,7 @@ private fun BannerCarousel(
                         val next = (pagerState.currentPage + 1) % banners.size
                         pagerState.animateScrollToPage(
                             page = next,
-                            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+                            animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
                         )
                     }
                 }
@@ -776,13 +807,24 @@ private fun BannerCarousel(
         }
     }
 
+    val bannerFling = PagerDefaults.flingBehavior(
+        state = pagerState,
+        pagerSnapDistance = PagerSnapDistance.atMost(1),
+        snapPositionalThreshold = 0.22f,
+        snapAnimationSpec = spring(
+            stiffness = Spring.StiffnessMediumLow,
+            dampingRatio = Spring.DampingRatioNoBouncy
+        )
+    )
+
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         HorizontalPager(
             state = pagerState,
             key = { idx -> banners.getOrNull(idx)?.id ?: idx },
             contentPadding = PaddingValues(horizontal = 16.dp),
             pageSpacing = 12.dp,
-            beyondViewportPageCount = 1,
+            beyondViewportPageCount = (banners.size - 1).coerceIn(1, 3),
+            flingBehavior = bannerFling,
             modifier = Modifier.fillMaxWidth()
         ) { page ->
             val banner = banners.getOrNull(page) ?: return@HorizontalPager
@@ -801,7 +843,6 @@ private fun BannerCarousel(
                     .height(206.dp)
                     .clip(BannerShape)
                     .background(GalaxySurface)
-                    .border(1.dp, GalaxyBorder, BannerShape)
                     .clickable(onClick = bannerClick)
             ) {
                 GalaxyAsyncImage(
@@ -809,12 +850,12 @@ private fun BannerCarousel(
                     contentDescription = banner.title,
                     targetWidthPx = 560,
                     targetHeightPx = 315,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(BannerOverlayBrush)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(BannerOverlayBrush)
+                        }
                 )
                 Column(
                     modifier = Modifier
@@ -1050,6 +1091,7 @@ private fun AnimeHorizontalSection(
     newAnimeIds: Set<String>,
     newBadgeText: String,
     seeAllText: String,
+    rowState: LazyListState,
     onSeeAll: () -> Unit,
     onOpenAnime: (String) -> Unit
 ) {
@@ -1057,6 +1099,7 @@ private fun AnimeHorizontalSection(
         SectionHeader(title = title, actionLabel = seeAllText, onAction = onSeeAll)
         Spacer(Modifier.height(10.dp))
         LazyRow(
+            state = rowState,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {

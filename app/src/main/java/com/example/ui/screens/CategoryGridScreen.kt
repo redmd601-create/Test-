@@ -49,26 +49,16 @@ fun CategoryGridScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    var pageLimit by remember(title) { mutableIntStateOf(20) }
-
-    val pagedItems = remember(items, pageLimit) {
-        items.take(pageLimit)
-    }
-
-    val shouldLoadMore by remember(items.size, pageLimit) {
+    val shouldLoadMore by remember(items.size) {
         derivedStateOf {
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisible >= (pagedItems.size - 6).coerceAtLeast(0)
+            items.isNotEmpty() && lastVisible >= (items.size - 6).coerceAtLeast(0)
         }
     }
 
     LaunchedEffect(shouldLoadMore, items.size) {
         if (shouldLoadMore) {
-            if (pageLimit < items.size) {
-                pageLimit += 20
-            } else {
-                onLoadMoreFromNetwork()
-            }
+            onLoadMoreFromNetwork()
         }
     }
 
@@ -111,9 +101,10 @@ fun CategoryGridScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(pagedItems, key = { it.id }, contentType = { "poster_card" }) { anime ->
+                items(items, key = { it.id }, contentType = { "poster_card" }) { anime ->
                     PosterCard(
                         anime = anime,
+                        cardHeight = null,
                         isNew = newAnimeIds.contains(anime.id),
                         newBadgeText = strings.newBadge,
                         onAnimeClick = onOpenAnime,
