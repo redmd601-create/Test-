@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -273,6 +272,13 @@ fun SakuraPetalOverlay(
     val density = LocalDensity.current
     val spritePx = remember(density) { with(density) { 24.dp.roundToPx().coerceIn(24, 96) } }
     val petalBitmap = remember(spritePx) { createSakuraPetalSprite(spritePx) }
+    val precomputedSwings = remember(density, seeds) {
+        with(density) {
+            seeds.map { seed ->
+                seed.swayAmp.dp.toPx() to (seed.sizeDp * 2f).dp.toPx().roundToInt().coerceAtLeast(8)
+            }
+        }
+    }
 
     val transition = rememberInfiniteTransition(label = "sakura")
     val progressState = transition.animateFloat(
@@ -294,12 +300,12 @@ fun SakuraPetalOverlay(
 
         for (i in seeds.indices) {
             val seed = seeds[i]
+            val (swayAmpPx, drawSize) = precomputedSwings[i]
             val yFrac = (seed.yOffset + progress * (1f + seed.speed * 4f)) % 1.15f - 0.08f
             val cy = yFrac * h
-            val sway = sin((progress * 4f * PI.toFloat()) + seed.phase) * seed.swayAmp.dp.toPx()
+            val sway = sin((progress * 4f * PI.toFloat()) + seed.phase) * swayAmpPx
             val cx = (seed.xFraction * w + sway).coerceIn(-24f, w + 24f)
             val angle = progress * seed.rotationSpeed * 3f + seed.phase * 57f
-            val drawSize = (seed.sizeDp * 2f).dp.toPx().roundToInt().coerceAtLeast(8)
             val half = drawSize / 2
 
             withTransform({
@@ -370,17 +376,6 @@ fun GradientButton(
 }
 
 private val DefaultGlassShape = RoundedCornerShape(20.dp)
-private val GlassCardBg = MidnightBgElevated.copy(alpha = 0.88f)
-private val GlassCardNeonBorder = BorderStroke(
-    width = 1.dp,
-    brush = Brush.linearGradient(
-        colors = listOf(
-            SakuraPink.copy(alpha = 0.30f),
-            GalaxyBorder,
-            NeonPurple.copy(alpha = 0.38f)
-        )
-    )
-)
 
 @Composable
 fun GlassCard(
@@ -392,13 +387,12 @@ fun GlassCard(
     val shape = remember(cornerRadius) {
         if (cornerRadius == 20.dp) DefaultGlassShape else RoundedCornerShape(cornerRadius)
     }
-    Surface(
+    Box(
         modifier = modifier
             .clip(shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = shape,
-        color = GlassCardBg,
-        border = GlassCardNeonBorder
+            .background(GalaxySurface)
+            .border(1.dp, GalaxyBorder, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         content()
     }
@@ -409,9 +403,10 @@ fun ShimmerBox(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 14.dp
 ) {
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius))
+            .clip(shape)
             .background(GalaxySurfaceVariant)
     )
 }
@@ -419,17 +414,7 @@ fun ShimmerBox(
 private val StaticPosterPlaceholder = ColorPainter(GalaxySurfaceVariant)
 private val PosterCardShape = RoundedCornerShape(14.dp)
 private val PosterBadgeShape = RoundedCornerShape(6.dp)
-private val PosterBorderStroke = BorderStroke(
-    width = 1.dp,
-    brush = Brush.linearGradient(
-        colors = listOf(
-            NeonPurple.copy(alpha = 0.36f),
-            GalaxyBorder.copy(alpha = 0.65f),
-            NeonMagenta.copy(alpha = 0.28f)
-        )
-    )
-)
-private val RatingBadgeBg = MidnightBg.copy(alpha = 0.85f)
+private val RatingBadgeBg = Color(0xD90B0614)
 
 /**
  * Lightweight AsyncImage without subcomposition, downsampled cleanly to card size
@@ -450,6 +435,7 @@ fun GalaxyAsyncImage(
             .data(url.ifBlank { null })
             .size(targetWidthPx, targetHeightPx)
             .precision(Precision.INEXACT)
+            .allowRgb565(true)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .crossfade(false)
@@ -472,13 +458,11 @@ fun PosterCard(
     newBadgeText: String,
     onAnimeClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    cardWidth: Dp = 122.dp
+    cardWidth: Dp = 122.dp,
+    isNew: Boolean = false
 ) {
-    val isRecent = remember(anime.id, anime.updatedAt, anime.createdAt) {
-        ContentSanitizer.isRecentlyUpdated(anime)
-    }
     val ratingText = remember(anime.rating) {
-        if (anime.rating > 0.0) String.format(Locale.US, "%.1f", anime.rating) else ""
+        if (anime.rating > 0.0) String.format(Locale.US, "★ %.1f", anime.rating) else ""
     }
     val clickModifier = remember(anime.id, onAnimeClick) {
         Modifier.clickable { onAnimeClick(anime.id) }
@@ -487,66 +471,49 @@ fun PosterCard(
     Column(
         modifier = modifier
             .width(cardWidth)
-            .clip(PosterCardShape)
             .then(clickModifier)
             .testTag("poster_card_${anime.id}")
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f),
-            shape = PosterCardShape,
-            color = GalaxySurface,
-            border = PosterBorderStroke
+                .aspectRatio(2f / 3f)
+                .clip(PosterCardShape)
+                .background(GalaxySurface)
+                .border(1.dp, GalaxyBorder, PosterCardShape)
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                GalaxyAsyncImage(
-                    url = anime.posterUrl,
-                    contentDescription = anime.title,
-                    targetWidthPx = 240,
-                    targetHeightPx = 360,
-                    modifier = Modifier.fillMaxSize()
+            GalaxyAsyncImage(
+                url = anime.posterUrl,
+                contentDescription = anime.title,
+                targetWidthPx = 220,
+                targetHeightPx = 330,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (ratingText.isNotEmpty()) {
+                Text(
+                    text = ratingText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AmberStar,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .background(RatingBadgeBg, PosterBadgeShape)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
-                if (ratingText.isNotEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp)
-                            .background(RatingBadgeBg, PosterBadgeShape)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Star,
-                            contentDescription = null,
-                            tint = AmberStar,
-                            modifier = Modifier.size(10.dp)
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = ratingText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = StarlightWhite,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-                if (isRecent) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .background(NeonMagenta, PosterBadgeShape)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = newBadgeText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            color = StarlightWhite,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
+            }
+            if (isNew) {
+                Text(
+                    text = newBadgeText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = StarlightWhite,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .background(NeonMagenta, PosterBadgeShape)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
             }
         }
         Spacer(Modifier.height(6.dp))

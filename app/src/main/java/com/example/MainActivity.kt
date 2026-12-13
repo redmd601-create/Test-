@@ -4,23 +4,12 @@ import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.view.Choreographer
-import coil.Coil
-import coil.ImageLoader
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,8 +26,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +42,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -70,36 +60,33 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import com.example.i18n.AppStrings
 import com.example.model.AnimeItem
+import com.example.model.ContentSanitizer
 import com.example.model.Episode
 import com.example.model.VideoSource
+import com.example.model.WatchHistoryItem
 import com.example.ui.MainViewModel
 import com.example.ui.components.AppLogoView
-import com.example.ui.components.DeveloperPerfOverlay
 import com.example.ui.components.GradientButton
-import com.example.ui.components.PerfCheckReportDialog
-import com.example.ui.components.PerfMetricsTracker
-import com.example.ui.components.PerfStepResult
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AnimeDetailScreen
 import com.example.ui.screens.AuthScreen
@@ -122,8 +109,9 @@ import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
-import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
+import com.example.util.NetworkStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class MainTab {
     HOME, MY_LIST, DOWNLOADS, PROFILE
@@ -143,68 +131,11 @@ private sealed interface AppScreen {
     data object AdminPanel : AppScreen
 }
 
-private fun safeResumeSeconds(historyItem: com.example.model.WatchHistoryItem?): Long {
+private fun safeResumeSeconds(historyItem: WatchHistoryItem?): Long {
     if (historyItem == null) return 0L
     val progress = historyItem.progressSec.coerceAtLeast(0L)
     val duration = historyItem.durationSec
     return if (duration > 0L && progress >= duration - 5L) 0L else progress
-}
-
-private fun screenLabel(screen: AppScreen): String = when (screen) {
-    is AppScreen.Tabs -> screen.tab.name
-    is AppScreen.CategoryGrid -> "CATEGORY_GRID"
-    is AppScreen.AnimeDetail -> "ANIME_DETAIL"
-    is AppScreen.Player -> "PLAYER"
-    is AppScreen.Auth -> "AUTH"
-    AppScreen.WatchHistory -> "HISTORY"
-    AppScreen.AdminPanel -> "ADMIN"
-}
-
-private suspend fun measurePerfWindow(
-    actionName: String,
-    durationMs: Long = 950L,
-    stepAction: suspend () -> Unit = {}
-): PerfStepResult {
-    val tracker = PerfMetricsTracker()
-    var lastNs = 0L
-    val fpsSamples = mutableListOf<Int>()
-    var framesInInterval = 0
-    var intervalStartNs = 0L
-
-    val callback = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            if (lastNs > 0L) {
-                tracker.recordFrameDeltaMs((frameTimeNanos - lastNs) / 1_000_000f)
-            }
-            lastNs = frameTimeNanos
-            if (intervalStartNs == 0L) intervalStartNs = frameTimeNanos
-            framesInInterval++
-            val elapsed = frameTimeNanos - intervalStartNs
-            if (elapsed >= 250_000_000L) {
-                fpsSamples.add(PerfMetricsTracker.computeFps(framesInInterval, elapsed))
-                framesInInterval = 0
-                intervalStartNs = frameTimeNanos
-            }
-            Choreographer.getInstance().postFrameCallback(this)
-        }
-    }
-
-    Choreographer.getInstance().postFrameCallback(callback)
-    return try {
-        stepAction()
-        delay(durationMs)
-        val minFps = (fpsSamples.minOrNull() ?: 60).coerceIn(1, 144)
-        val avgFps = if (fpsSamples.isEmpty()) 60 else fpsSamples.average().roundToInt().coerceIn(1, 144)
-        PerfStepResult(
-            actionName = actionName,
-            minFps = minFps,
-            avgFps = avgFps,
-            maxFrameMs = tracker.maxFrameMs,
-            longTaskCount = tracker.longTaskCount
-        )
-    } finally {
-        Choreographer.getInstance().removeFrameCallback(callback)
-    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -232,17 +163,18 @@ class MainActivity : ComponentActivity() {
                 .respectCacheHeaders(false)
                 .memoryCache {
                     MemoryCache.Builder(applicationContext)
-                        .maxSizePercent(if (isLowEnd) 0.08 else 0.20)
+                        .maxSizePercent(if (isLowEnd) 0.18 else 0.25)
                         .build()
                 }
                 .diskCache {
                     DiskCache.Builder()
                         .directory(applicationContext.cacheDir.resolve("image_cache"))
-                        .maxSizeBytes(if (isLowEnd) 25L * 1024 * 1024 else 75L * 1024 * 1024)
+                        .maxSizeBytes(if (isLowEnd) 50L * 1024 * 1024 else 100L * 1024 * 1024)
                         .build()
                 }
                 .build()
         }
+
         setContent {
             val isInPip by isInPipModeState
             AnimeGalaxyTheme {
@@ -256,7 +188,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+        if (
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
             runCatching { Coil.imageLoader(applicationContext).memoryCache?.clear() }
         }
     }
@@ -282,43 +218,20 @@ private fun AnimeGalaxyRoot(
     viewModel: MainViewModel,
     isInPipMode: Boolean
 ) {
+    // Only shell-level flows are collected at the root so scrolling or episode/download updates
+    // never recompose the entire navigation chrome and sibling tabs.
     val splashFinished by viewModel.splashFinished.collectAsStateWithLifecycle()
     val strings by viewModel.strings.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
-    val authLoading by viewModel.authLoading.collectAsStateWithLifecycle()
-    val banners by viewModel.banners.collectAsStateWithLifecycle()
-    val categories by viewModel.categories.collectAsStateWithLifecycle()
-    val animeList by viewModel.animeList.collectAsStateWithLifecycle()
-    val myListIds by viewModel.myListIds.collectAsStateWithLifecycle()
-    val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
-    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
-    val downloadedEpisodes by viewModel.downloadedEpisodes.collectAsStateWithLifecycle()
-    val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
     val networkStatus by viewModel.networkStatus.collectAsStateWithLifecycle()
-    val isInitialLoading by viewModel.isInitialCatalogLoading.collectAsStateWithLifecycle()
-    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
-    val selectedAnimeEpisodes by viewModel.selectedAnimeEpisodes.collectAsStateWithLifecycle()
     val fatalErrorMessage by viewModel.fatalErrorMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val backStack = remember { mutableStateListOf<AppScreen>(AppScreen.Tabs(MainTab.HOME)) }
-    val visitedTabs = remember { mutableStateListOf(MainTab.HOME) }
     val homeListState = rememberLazyListState()
-    val categoryGridState = rememberLazyGridState()
     val myListGridState = rememberLazyGridState()
     val saveableStateHolder = rememberSaveableStateHolder()
     var showLoginPromptDialog by remember { mutableStateOf(false) }
-
-    // Developer Mode FPS & automated performance walkthrough state
-    val screenRenderCounts = remember { mutableMapOf<String, Int>() }
-    var perfCheckTrigger by remember { mutableIntStateOf(0) }
-    var isPerfCheckRunning by remember { mutableStateOf(false) }
-    var perfCheckStepLabel by remember { mutableStateOf<String?>(null) }
-    var perfCheckResults by remember { mutableStateOf<List<PerfStepResult>?>(null) }
-
-    // Pending resume from Watch History / Continue Watching
-    var pendingResumeHistory by remember { mutableStateOf<com.example.model.WatchHistoryItem?>(null) }
+    var pendingResumeHistory by remember { mutableStateOf<WatchHistoryItem?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { msg ->
@@ -332,94 +245,25 @@ private fun AnimeGalaxyRoot(
         }
     }
 
-    // Automatically switch to Downloads restricted view when offline
     LaunchedEffect(splashFinished, networkStatus.isOnline) {
         if (splashFinished && !networkStatus.isOnline) {
             val top = backStack.lastOrNull()
             if (top !is AppScreen.Player && top != AppScreen.Tabs(MainTab.DOWNLOADS)) {
                 backStack.clear()
                 backStack.add(AppScreen.Tabs(MainTab.DOWNLOADS))
-                if (!visitedTabs.contains(MainTab.DOWNLOADS)) visitedTabs.add(MainTab.DOWNLOADS)
             }
         }
     }
 
-    // Resolve Continue Watching / Watch History tap once episodes load
-    LaunchedEffect(pendingResumeHistory, selectedAnimeEpisodes, animeList) {
-        val target = pendingResumeHistory ?: return@LaunchedEffect
-        val anime = animeList.firstOrNull { it.id == target.animeId } ?: return@LaunchedEffect
-        val eps = selectedAnimeEpisodes[target.seasonId]
-            ?: selectedAnimeEpisodes.values.flatten()
-        val ep = eps.firstOrNull { it.id == target.episodeId } ?: return@LaunchedEffect
-        pendingResumeHistory = null
-        backStack.add(
-            AppScreen.Player(
-                anime = anime,
-                episode = ep,
-                resumeSec = safeResumeSeconds(target)
-            )
+    if (pendingResumeHistory != null) {
+        PendingResumeResolver(
+            viewModel = viewModel,
+            target = pendingResumeHistory!!,
+            onResolved = { anime, ep, resumeSec ->
+                pendingResumeHistory = null
+                backStack.add(AppScreen.Player(anime = anime, episode = ep, resumeSec = resumeSec))
+            }
         )
-    }
-
-    // Automated Performance Check walkthrough
-    LaunchedEffect(perfCheckTrigger) {
-        if (perfCheckTrigger <= 0) return@LaunchedEffect
-        isPerfCheckRunning = true
-        val results = mutableListOf<PerfStepResult>()
-        val originalStack = backStack.toList()
-        try {
-            perfCheckStepLabel = "1/5 Home scroll"
-            backStack.clear()
-            backStack.add(AppScreen.Tabs(MainTab.HOME))
-            delay(250L)
-            results += measurePerfWindow("Home Feed Scroll", durationMs = 700L) {
-                val targetIndex = (animeList.size.coerceAtMost(4) + 1).coerceAtLeast(1)
-                runCatching { homeListState.animateScrollToItem(targetIndex) }
-                delay(250L)
-                runCatching { homeListState.animateScrollToItem(0) }
-            }
-
-            perfCheckStepLabel = "2/5 Tabs switch"
-            results += measurePerfWindow("Bottom Tabs Switch", durationMs = 300L) {
-                listOf(MainTab.MY_LIST, MainTab.DOWNLOADS, MainTab.PROFILE, MainTab.HOME).forEach { tab ->
-                    if (!visitedTabs.contains(tab)) visitedTabs.add(tab)
-                    backStack.clear()
-                    backStack.add(AppScreen.Tabs(tab))
-                    delay(220L)
-                }
-            }
-
-            perfCheckStepLabel = "3/5 Category grid"
-            backStack.add(AppScreen.CategoryGrid(strings.trendingTopRated, "__trending__"))
-            delay(250L)
-            results += measurePerfWindow("Category Grid Scroll", durationMs = 500L) {
-                runCatching { categoryGridState.animateScrollToItem(4) }
-                delay(200L)
-                runCatching { categoryGridState.animateScrollToItem(0) }
-            }
-
-            val sampleAnime = animeList.firstOrNull()
-            if (sampleAnime != null) {
-                perfCheckStepLabel = "4/5 Anime detail"
-                viewModel.selectAnimeForDetail(sampleAnime.id)
-                backStack.add(AppScreen.AnimeDetail(sampleAnime.id))
-                results += measurePerfWindow("Anime Detail Page", durationMs = 850L)
-            }
-
-            perfCheckStepLabel = "5/5 Auth & Petals"
-            backStack.add(AppScreen.Auth(0))
-            results += measurePerfWindow("Auth Screen + Petals", durationMs = 900L)
-        } finally {
-            backStack.clear()
-            if (originalStack.isNotEmpty()) {
-                backStack.addAll(originalStack)
-            } else {
-                backStack.add(AppScreen.Tabs(MainTab.PROFILE))
-            }
-            perfCheckStepLabel = null
-            isPerfCheckRunning = false
-            perfCheckResults = results
-        }
     }
 
     if (fatalErrorMessage != null) {
@@ -443,11 +287,11 @@ private fun AnimeGalaxyRoot(
         return
     }
 
-    val adaptivePetalCount = if (viewModel.deviceCapability.isLowEndDevice) 14 else 22
+    val adaptivePetalCount = if (viewModel.deviceCapability.isLowEndDevice) 10 else 16
 
     Crossfade(
         targetState = splashFinished,
-        animationSpec = tween(220),
+        animationSpec = tween(180),
         label = "splash_crossfade"
     ) { ready ->
         if (!ready) {
@@ -457,11 +301,7 @@ private fun AnimeGalaxyRoot(
             )
         } else {
             val currentScreen = backStack.lastOrNull() ?: AppScreen.Tabs(MainTab.HOME)
-            val currentScreenName = screenLabel(currentScreen)
-            SideEffect {
-                screenRenderCounts[currentScreenName] = (screenRenderCounts[currentScreenName] ?: 0) + 1
-            }
-
+            val isPlayerActive = currentScreen is AppScreen.Player
             val showNavChrome = currentScreen is AppScreen.Tabs && !isInPipMode
 
             fun popScreen() {
@@ -473,23 +313,26 @@ private fun AnimeGalaxyRoot(
             }
 
             fun navigateToTab(tab: MainTab) {
-                if (!visitedTabs.contains(tab)) {
-                    visitedTabs.add(tab)
-                }
+                if (backStack.size == 1 && backStack[0] == AppScreen.Tabs(tab)) return
                 backStack.clear()
                 backStack.add(AppScreen.Tabs(tab))
             }
 
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MidnightBg)
-            ) {
+            val navLabels = remember(strings) {
+                listOf(
+                    strings.navHome,
+                    strings.navMyList,
+                    strings.navDownloads,
+                    strings.navProfile
+                )
+            }
+
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideScreen = maxWidth >= 600.dp
 
                 Scaffold(
                     containerColor = MidnightBg,
-                    contentWindowInsets = if (currentScreen is AppScreen.Player) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
+                    contentWindowInsets = if (isPlayerActive) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
                     snackbarHost = {
                         SnackbarHost(hostState = snackbarHostState) { data ->
                             Snackbar(
@@ -505,12 +348,7 @@ private fun AnimeGalaxyRoot(
                             GalaxyBottomBar(
                                 activeTab = (currentScreen as AppScreen.Tabs).tab,
                                 isOnline = networkStatus.isOnline,
-                                labels = listOf(
-                                    strings.navHome,
-                                    strings.navMyList,
-                                    strings.navDownloads,
-                                    strings.navProfile
-                                ),
+                                labels = navLabels,
                                 onSelectTab = ::navigateToTab
                             )
                         }
@@ -525,12 +363,7 @@ private fun AnimeGalaxyRoot(
                             GalaxyNavigationRail(
                                 activeTab = (currentScreen as AppScreen.Tabs).tab,
                                 isOnline = networkStatus.isOnline,
-                                labels = listOf(
-                                    strings.navHome,
-                                    strings.navMyList,
-                                    strings.navDownloads,
-                                    strings.navProfile
-                                ),
+                                labels = navLabels,
                                 onSelectTab = ::navigateToTab
                             )
                         }
@@ -541,7 +374,6 @@ private fun AnimeGalaxyRoot(
                                 .fillMaxHeight(),
                             contentAlignment = Alignment.TopCenter
                         ) {
-                            val isPlayerActive = currentScreen is AppScreen.Player
                             val contentModifier = if (isPlayerActive) {
                                 Modifier.fillMaxSize()
                             } else {
@@ -551,9 +383,7 @@ private fun AnimeGalaxyRoot(
                             }
 
                             Box(modifier = contentModifier) {
-                                // Smooth compositor fade+slide transitions for Tabs vs pushed screens,
-                                // while VideoPlayerScreen renders un-clipped above to avoid SurfaceView flicker.
-                                val nonPlayerScreen = if (currentScreen is AppScreen.Player) {
+                                val nonPlayerScreen = if (isPlayerActive) {
                                     backStack.lastOrNull { it !is AppScreen.Player } ?: AppScreen.Tabs(MainTab.HOME)
                                 } else {
                                     currentScreen
@@ -570,322 +400,172 @@ private fun AnimeGalaxyRoot(
                                     is AppScreen.Player -> "tabs"
                                 }
 
-                                AnimatedContent(
-                                    targetState = nonPlayerScreen,
-                                    contentKey = { screen ->
-                                        val idx = backStack.indexOf(screen).coerceAtLeast(0)
-                                        "screen_${idx}_" + when (screen) {
-                                            is AppScreen.Tabs -> "tabs_${screen.tab.name}"
-                                            is AppScreen.CategoryGrid -> "cat_${screen.title}_${screen.categoryId}_${screen.genreFilter}"
-                                            is AppScreen.AnimeDetail -> "detail_${screen.animeId}"
-                                            is AppScreen.Auth -> "auth_${screen.initialTab}"
-                                            AppScreen.WatchHistory -> "history"
-                                            AppScreen.AdminPanel -> "admin"
-                                            is AppScreen.Player -> "tabs"
-                                        }
-                                    },
-                                    transitionSpec = {
-                                        (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 16 })
-                                            .togetherWith(fadeOut(tween(180)) + slideOutHorizontally(tween(180)) { -it / 24 })
-                                    },
-                                    label = "screen_transition"
-                                ) { targetNonPlayer ->
-                                    when (targetNonPlayer) {
-                                        is AppScreen.Tabs -> {
-                                            val tab = targetNonPlayer.tab
-                                            val isActiveTab = !isPlayerActive
-                                            saveableStateHolder.SaveableStateProvider(key = "tab_${tab.name}") {
-                                                when (tab) {
-                                                    MainTab.HOME -> HomeScreen(
-                                                        strings = strings,
-                                                        currentUser = currentUser,
-                                                        banners = banners,
-                                                        categories = categories,
-                                                        animeList = animeList,
-                                                        watchHistory = watchHistory,
-                                                        recentSearches = recentSearches,
-                                                        networkStatus = networkStatus,
-                                                        isInitialLoading = isInitialLoading,
-                                                        isRefreshing = isRefreshing,
-                                                        isTabActive = isActiveTab,
-                                                        homeListState = homeListState,
-                                                        searchResultsProvider = viewModel::searchAnime,
-                                                        onRefresh = viewModel::refreshFeed,
-                                                        onPrefetchAnime = viewModel::prefetchAnimeEpisodes,
-                                                        onRecordSearch = viewModel::recordRecentSearch,
-                                                        onClearRecentSearches = viewModel::clearRecentSearches,
-                                                        onOpenAnime = { animeId ->
-                                                            viewModel.selectAnimeForDetail(animeId)
-                                                            viewModel.prefetchAnimeEpisodes(animeId)
-                                                            backStack.add(AppScreen.AnimeDetail(animeId))
-                                                        },
-                                                        onResumeEpisode = { historyItem ->
-                                                            viewModel.selectAnimeForDetail(historyItem.animeId)
-                                                            pendingResumeHistory = historyItem
-                                                        },
-                                                        onOpenCategoryGrid = { title, catId ->
-                                                            backStack.add(AppScreen.CategoryGrid(title, catId))
-                                                        },
-                                                        onOpenLogin = {
-                                                            backStack.add(AppScreen.Auth(0))
-                                                        },
-                                                        onOpenDownloads = {
-                                                            navigateToTab(MainTab.DOWNLOADS)
-                                                        }
-                                                    )
-
-                                                    MainTab.MY_LIST -> MyListScreen(
-                                                        currentUser = currentUser,
-                                                        myListAnime = animeList.filter { myListIds.contains(it.id) },
-                                                        strings = strings,
-                                                        gridState = myListGridState,
-                                                        onOpenLogin = { backStack.add(AppScreen.Auth(0)) },
-                                                        onOpenAnime = { animeId ->
-                                                            viewModel.selectAnimeForDetail(animeId)
-                                                            viewModel.prefetchAnimeEpisodes(animeId)
-                                                            backStack.add(AppScreen.AnimeDetail(animeId))
-                                                        }
-                                                    )
-
-                                                    MainTab.DOWNLOADS -> DownloadsScreen(
-                                                        downloadedEpisodes = downloadedEpisodes,
-                                                        activeDownloads = activeDownloads,
-                                                        networkStatus = networkStatus,
-                                                        strings = strings,
-                                                        onPlayOffline = { dl ->
-                                                            val dummyAnime = animeList.firstOrNull { it.id == dl.animeId }
-                                                                ?: AnimeItem(id = dl.animeId, title = dl.animeTitle, posterUrl = dl.posterUrl)
-                                                            val offlineEp = Episode(
-                                                                id = dl.episodeId,
-                                                                animeId = dl.animeId,
-                                                                seasonId = dl.seasonId,
-                                                                title = dl.episodeTitle,
-                                                                thumbnailUrl = dl.thumbnailUrl,
-                                                                sources = listOf(VideoSource(dl.quality, dl.filePath, "direct"))
-                                                            )
-                                                            backStack.add(
-                                                                AppScreen.Player(
-                                                                    anime = dummyAnime,
-                                                                    episode = offlineEp,
-                                                                    resumeSec = 0L
-                                                                )
-                                                            )
-                                                        },
-                                                        onDeleteDownloaded = viewModel::deleteDownloadedEpisode,
-                                                        onPauseDownload = viewModel.downloadManager::pauseDownload,
-                                                        onResumeDownload = { epId -> viewModel.downloadManager.resumeDownload(epId) },
-                                                        onCancelDownload = viewModel.downloadManager::cancelDownload
-                                                    )
-
-                                                    MainTab.PROFILE -> ProfileScreen(
-                                                        currentUser = currentUser,
-                                                        settings = settings,
-                                                        strings = strings,
-                                                        onOpenLogin = { initialAuthTab -> backStack.add(AppScreen.Auth(initialAuthTab)) },
-                                                        onOpenAdminPanel = {
-                                                            if (currentUser?.isAdmin == true) {
-                                                                backStack.add(AppScreen.AdminPanel)
-                                                            }
-                                                        },
-                                                        onOpenMyList = { navigateToTab(MainTab.MY_LIST) },
-                                                        onOpenHistory = { backStack.add(AppScreen.WatchHistory) },
-                                                        onOpenDownloads = { navigateToTab(MainTab.DOWNLOADS) },
-                                                        onSetLanguage = viewModel::setLanguage,
-                                                        onSetAutoDownload = viewModel::setAutoDownload,
-                                                        onSetWifiOnly = viewModel::setWifiOnlyDownload,
-                                                        onSetMaxStorageMb = viewModel::setMaxStorageMb,
-                                                        onSetDeveloperDebugMode = viewModel::setDeveloperDebugMode,
-                                                        onRunPerfCheck = { perfCheckTrigger += 1 },
-                                                        onShowToast = viewModel::emitToast,
-                                                        onClearCache = viewModel::clearAppCache,
-                                                        onLogout = {
-                                                            viewModel.signOut()
-                                                            viewModel.emitToast(strings.logout)
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        is AppScreen.CategoryGrid -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
-                                            val items = remember(
-                                                animeList,
-                                                targetNonPlayer.genreFilter,
-                                                targetNonPlayer.categoryId
-                                            ) {
-                                                when {
-                                                    targetNonPlayer.genreFilter != null -> {
-                                                        val key = com.example.model.ContentSanitizer.normalizeGenreKey(targetNonPlayer.genreFilter)
-                                                        animeList.filter { a ->
-                                                            a.genres.any { com.example.model.ContentSanitizer.normalizeGenreKey(it) == key }
-                                                        }
+                                // Instant screen switching prevents dual-screen composition/animation frame drops on low-end devices.
+                                when (nonPlayerScreen) {
+                                    is AppScreen.Tabs -> {
+                                        val tab = nonPlayerScreen.tab
+                                        saveableStateHolder.SaveableStateProvider(key = "tab_${tab.name}") {
+                                            when (tab) {
+                                                MainTab.HOME -> HomeTabHost(
+                                                    viewModel = viewModel,
+                                                    strings = strings,
+                                                    networkStatus = networkStatus,
+                                                    isTabActive = !isPlayerActive,
+                                                    homeListState = homeListState,
+                                                    onOpenAnime = { animeId ->
+                                                        viewModel.selectAnimeForDetail(animeId)
+                                                        viewModel.prefetchAnimeEpisodes(animeId)
+                                                        backStack.add(AppScreen.AnimeDetail(animeId))
+                                                    },
+                                                    onResumeEpisode = { historyItem ->
+                                                        viewModel.selectAnimeForDetail(historyItem.animeId)
+                                                        pendingResumeHistory = historyItem
+                                                    },
+                                                    onOpenCategoryGrid = { title, catId ->
+                                                        backStack.add(AppScreen.CategoryGrid(title, catId))
+                                                    },
+                                                    onOpenLogin = {
+                                                        backStack.add(AppScreen.Auth(0))
+                                                    },
+                                                    onOpenDownloads = {
+                                                        navigateToTab(MainTab.DOWNLOADS)
                                                     }
-                                                    targetNonPlayer.categoryId == "__trending__" -> animeList.sortedByDescending { it.rating }
-                                                    targetNonPlayer.categoryId == "__recent__" -> animeList.sortedByDescending { it.createdAt }
-                                                    targetNonPlayer.categoryId == null -> animeList
-                                                    else -> animeList.filter { it.categoryIds.contains(targetNonPlayer.categoryId) }
-                                                }
-                                            }
-                                            CategoryGridScreen(
-                                                title = targetNonPlayer.title,
-                                                items = items,
-                                                strings = strings,
-                                                gridState = categoryGridState,
-                                                onLoadMoreFromNetwork = viewModel::loadMoreAnimeIfAvailable,
-                                                onBack = ::popScreen,
-                                                onOpenAnime = { animeId ->
-                                                    viewModel.selectAnimeForDetail(animeId)
-                                                    viewModel.prefetchAnimeEpisodes(animeId)
-                                                    backStack.add(AppScreen.AnimeDetail(animeId))
-                                                }
-                                            )
-                                        }
+                                                )
 
-                                        is AppScreen.AnimeDetail -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
-                                            LaunchedEffect(targetNonPlayer.animeId) {
-                                                viewModel.selectAnimeForDetail(targetNonPlayer.animeId)
-                                            }
-                                            val anime = animeList.firstOrNull { it.id == targetNonPlayer.animeId }
-                                            AnimeDetailScreen(
-                                                anime = anime,
-                                                episodesBySeason = selectedAnimeEpisodes,
-                                                isInMyList = myListIds.contains(targetNonPlayer.animeId),
-                                                watchHistory = watchHistory,
-                                                downloadedEpisodes = downloadedEpisodes,
-                                                activeDownloads = activeDownloads,
-                                                strings = strings,
-                                                onBack = ::popScreen,
-                                                onToggleMyList = { id ->
-                                                    viewModel.toggleMyList(id) {
-                                                        showLoginPromptDialog = true
+                                                MainTab.MY_LIST -> MyListTabHost(
+                                                    viewModel = viewModel,
+                                                    strings = strings,
+                                                    gridState = myListGridState,
+                                                    onOpenLogin = { backStack.add(AppScreen.Auth(0)) },
+                                                    onOpenAnime = { animeId ->
+                                                        viewModel.selectAnimeForDetail(animeId)
+                                                        viewModel.prefetchAnimeEpisodes(animeId)
+                                                        backStack.add(AppScreen.AnimeDetail(animeId))
                                                     }
-                                                },
-                                                onPlayEpisode = { _, ep, _ ->
-                                                    if (anime != null) {
-                                                        val resume = safeResumeSeconds(watchHistory.firstOrNull { it.episodeId == ep.id })
+                                                )
+
+                                                MainTab.DOWNLOADS -> DownloadsTabHost(
+                                                    viewModel = viewModel,
+                                                    strings = strings,
+                                                    networkStatus = networkStatus,
+                                                    onPlayOffline = { anime, episode ->
                                                         backStack.add(
                                                             AppScreen.Player(
                                                                 anime = anime,
-                                                                episode = ep,
-                                                                resumeSec = resume
+                                                                episode = episode,
+                                                                resumeSec = 0L
                                                             )
                                                         )
                                                     }
-                                                },
-                                                onDownloadEpisode = { seasonName, ep, src ->
-                                                    if (anime != null) {
-                                                        viewModel.startEpisodeDownload(anime, seasonName, ep, src)
-                                                    }
-                                                },
-                                                onCancelDownload = viewModel.downloadManager::cancelDownload,
-                                                onSelectGenre = { genre ->
-                                                    backStack.add(
-                                                        AppScreen.CategoryGrid(
-                                                            title = genre,
-                                                            categoryId = null,
-                                                            genreFilter = genre
-                                                        )
-                                                    )
-                                                }
-                                            )
-                                        }
+                                                )
 
-                                        is AppScreen.Auth -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
-                                            AuthScreen(
-                                                initialTab = targetNonPlayer.initialTab,
-                                                isLoading = authLoading,
-                                                strings = strings,
-                                                petalCount = adaptivePetalCount,
-                                                onBack = ::popScreen,
-                                                onSignIn = viewModel::signIn,
-                                                onSignUp = viewModel::signUp,
-                                                onSendReset = viewModel::sendPasswordReset
-                                            )
+                                                MainTab.PROFILE -> ProfileTabHost(
+                                                    viewModel = viewModel,
+                                                    strings = strings,
+                                                    onOpenLogin = { initialAuthTab ->
+                                                        backStack.add(AppScreen.Auth(initialAuthTab))
+                                                    },
+                                                    onOpenAdminPanel = {
+                                                        backStack.add(AppScreen.AdminPanel)
+                                                    },
+                                                    onOpenMyList = { navigateToTab(MainTab.MY_LIST) },
+                                                    onOpenHistory = { backStack.add(AppScreen.WatchHistory) },
+                                                    onOpenDownloads = { navigateToTab(MainTab.DOWNLOADS) }
+                                                )
+                                            }
                                         }
-
-                                        AppScreen.WatchHistory -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
-                                            WatchHistoryScreen(
-                                                history = watchHistory,
-                                                strings = strings,
-                                                onBack = ::popScreen,
-                                                onResumeEpisode = { item ->
-                                                    viewModel.selectAnimeForDetail(item.animeId)
-                                                    pendingResumeHistory = item
-                                                }
-                                            )
-                                        }
-
-                                        AppScreen.AdminPanel -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
-                                            // Collect admin Firebase streams strictly while inside AdminPanel
-                                            val allUsers by viewModel.allUsers.collectAsStateWithLifecycle()
-                                            val totalEpisodesCount by viewModel.totalEpisodesCount.collectAsStateWithLifecycle()
-                                            val reports by viewModel.reports.collectAsStateWithLifecycle()
-                                            val allKnownGenres by viewModel.allKnownGenres.collectAsStateWithLifecycle()
-                                            AdminPanelScreen(
-                                                currentUser = currentUser,
-                                                users = allUsers,
-                                                banners = banners,
-                                                categories = categories,
-                                                animeList = animeList,
-                                                allKnownGenres = allKnownGenres,
-                                                totalEpisodesCount = totalEpisodesCount,
-                                                selectedAnimeEpisodes = selectedAnimeEpisodes,
-                                                reports = reports,
-                                                strings = strings,
-                                                onRefreshDashboardStats = viewModel::refreshAdminDashboardStats,
-                                                onSelectAnimeForEpisodes = viewModel::selectAnimeForDetail,
-                                                onSaveBanner = viewModel::adminSaveBanner,
-                                                onDeleteBanner = viewModel::adminDeleteBanner,
-                                                onReorderBanners = viewModel::adminReorderBanners,
-                                                onSaveCategory = viewModel::adminSaveCategory,
-                                                onDeleteCategory = viewModel::adminDeleteCategory,
-                                                onReorderCategories = viewModel::adminReorderCategories,
-                                                onSaveAnime = viewModel::adminSaveAnime,
-                                                onDeleteAnime = viewModel::adminDeleteAnime,
-                                                onSaveSeason = viewModel::adminSaveSeason,
-                                                onDeleteSeason = viewModel::adminDeleteSeason,
-                                                onSaveEpisode = viewModel::adminSaveEpisode,
-                                                onBulkAddEpisodes = viewModel::adminBulkAddEpisodes,
-                                                onDeleteEpisode = viewModel::adminDeleteEpisode,
-                                                onReorderEpisodes = viewModel::adminReorderEpisodes,
-                                                onToggleUserRole = viewModel::adminToggleUserRole,
-                                                onToggleBanUser = viewModel::adminToggleBanUser,
-                                                onDeleteReport = viewModel::adminDeleteReport,
-                                                onExit = ::popScreen
-                                            )
-                                        }
-
-                                        is AppScreen.Player -> Unit
                                     }
+
+                                    is AppScreen.CategoryGrid -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
+                                        CategoryGridHost(
+                                            screen = nonPlayerScreen,
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            onBack = ::popScreen,
+                                            onOpenAnime = { animeId ->
+                                                viewModel.selectAnimeForDetail(animeId)
+                                                viewModel.prefetchAnimeEpisodes(animeId)
+                                                backStack.add(AppScreen.AnimeDetail(animeId))
+                                            }
+                                        )
+                                    }
+
+                                    is AppScreen.AnimeDetail -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
+                                        AnimeDetailHost(
+                                            animeId = nonPlayerScreen.animeId,
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            onBack = ::popScreen,
+                                            onRequireLogin = { showLoginPromptDialog = true },
+                                            onPlayEpisode = { anime, ep, resume ->
+                                                backStack.add(
+                                                    AppScreen.Player(
+                                                        anime = anime,
+                                                        episode = ep,
+                                                        resumeSec = resume
+                                                    )
+                                                )
+                                            },
+                                            onSelectGenre = { genre ->
+                                                backStack.add(
+                                                    AppScreen.CategoryGrid(
+                                                        title = genre,
+                                                        categoryId = null,
+                                                        genreFilter = genre
+                                                    )
+                                                )
+                                            }
+                                        )
+                                    }
+
+                                    is AppScreen.Auth -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
+                                        AuthHost(
+                                            initialTab = nonPlayerScreen.initialTab,
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            petalCount = adaptivePetalCount,
+                                            onBack = ::popScreen
+                                        )
+                                    }
+
+                                    AppScreen.WatchHistory -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
+                                        WatchHistoryHost(
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            onBack = ::popScreen,
+                                            onResumeEpisode = { item ->
+                                                viewModel.selectAnimeForDetail(item.animeId)
+                                                pendingResumeHistory = item
+                                            }
+                                        )
+                                    }
+
+                                    AppScreen.AdminPanel -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
+                                        AdminHost(
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            onExit = ::popScreen
+                                        )
+                                    }
+
+                                    is AppScreen.Player -> Unit
                                 }
 
                                 if (currentScreen is AppScreen.Player) {
-                                    LaunchedEffect(currentScreen.anime.id) {
-                                        viewModel.selectAnimeForDetail(currentScreen.anime.id)
-                                    }
-                                    val related = remember(currentScreen.anime.id, animeList) {
-                                        viewModel.computeRelatedAnime(currentScreen.anime, 10)
-                                    }
-                                    VideoPlayerScreen(
-                                        anime = currentScreen.anime,
-                                        episode = currentScreen.episode,
-                                        allEpisodesBySeason = selectedAnimeEpisodes,
-                                        watchHistory = watchHistory,
-                                        downloadedEpisodes = downloadedEpisodes,
-                                        activeDownloads = activeDownloads,
-                                        relatedAnime = related,
-                                        initialResumeSec = currentScreen.resumeSec,
+                                    PlayerHost(
+                                        screen = currentScreen,
+                                        viewModel = viewModel,
+                                        strings = strings,
                                         networkStatus = networkStatus,
                                         isInPipMode = isInPipMode,
-                                        developerDebugMode = settings.developerDebugMode,
-                                        strings = strings,
                                         onBack = ::popScreen,
-                                        onSelectEpisode = { nextEp ->
-                                            val resume = safeResumeSeconds(watchHistory.firstOrNull { it.episodeId == nextEp.id })
-                                            backStack[backStack.lastIndex] = currentScreen.copy(
-                                                episode = nextEp,
-                                                resumeSec = resume
-                                            )
+                                        onUpdateEpisode = { nextEp, resume ->
+                                            if (backStack.isNotEmpty() && backStack.last() is AppScreen.Player) {
+                                                backStack[backStack.lastIndex] = currentScreen.copy(
+                                                    episode = nextEp,
+                                                    resumeSec = resume
+                                                )
+                                            }
                                         },
                                         onSelectGenre = { genre ->
                                             backStack.add(
@@ -900,70 +580,15 @@ private fun AnimeGalaxyRoot(
                                             viewModel.selectAnimeForDetail(relatedId)
                                             viewModel.prefetchAnimeEpisodes(relatedId)
                                             backStack.add(AppScreen.AnimeDetail(relatedId))
-                                        },
-                                        onDownloadEpisode = { seasonName, ep, src ->
-                                            viewModel.startEpisodeDownload(currentScreen.anime, seasonName, ep, src)
-                                        },
-                                        onCancelDownload = viewModel.downloadManager::cancelDownload,
-                                        onInspectOfflineFile = viewModel::inspectDownloadedFile,
-                                        onRemoveDamagedDownload = viewModel::removeDamagedDownload,
-                                        onOpenInBrowser = viewModel.downloadManager::openInBrowser,
-                                        onShowToast = viewModel::emitToast,
-                                        onSaveProgress = { ep, pos, dur ->
-                                            viewModel.saveWatchProgress(
-                                                anime = currentScreen.anime,
-                                                episode = ep,
-                                                progressSec = pos,
-                                                durationSec = dur
-                                            )
-                                        },
-                                        onAutoDownloadNext = { nextEp ->
-                                            val sName = currentScreen.anime.seasons
-                                                .firstOrNull { it.id == currentScreen.episode.seasonId }?.name
-                                                ?: "Season 1"
-                                            viewModel.maybeAutoDownloadNextEpisode(currentScreen.anime, sName, nextEp)
-                                        },
-                                        onReportBrokenLink = { url, reason ->
-                                            viewModel.submitBrokenLinkReport(
-                                                anime = currentScreen.anime,
-                                                episode = currentScreen.episode,
-                                                sourceUrl = url,
-                                                reason = reason
-                                            )
                                         }
                                     )
                                 }
-                            }
-
-                            if (settings.developerDebugMode && !isInPipMode) {
-                                DeveloperPerfOverlay(
-                                    currentScreenName = currentScreenName,
-                                    screenRenderCount = screenRenderCounts[currentScreenName] ?: 1,
-                                    isPerfCheckRunning = isPerfCheckRunning,
-                                    perfCheckStepLabel = perfCheckStepLabel,
-                                    runPerfCheckLabel = strings.runPerformanceCheck,
-                                    onRunPerfCheck = { perfCheckTrigger += 1 },
-                                    onClose = { viewModel.setDeveloperDebugMode(false) },
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .statusBarsPadding()
-                                        .padding(top = 8.dp, end = 10.dp)
-                                )
                             }
                         }
                     }
                 }
             }
         }
-    }
-
-    perfCheckResults?.let { report ->
-        PerfCheckReportDialog(
-            title = strings.performanceCheckTitle,
-            results = report,
-            closeLabel = strings.ok,
-            onDismiss = { perfCheckResults = null }
-        )
     }
 
     if (showLoginPromptDialog) {
@@ -987,6 +612,448 @@ private fun AnimeGalaxyRoot(
             }
         )
     }
+}
+
+@Composable
+private fun PendingResumeResolver(
+    viewModel: MainViewModel,
+    target: WatchHistoryItem,
+    onResolved: (AnimeItem, Episode, Long) -> Unit
+) {
+    val animeList by viewModel.animeList.collectAsStateWithLifecycle()
+    val selectedAnimeEpisodes by viewModel.selectedAnimeEpisodes.collectAsStateWithLifecycle()
+
+    LaunchedEffect(target, selectedAnimeEpisodes, animeList) {
+        val anime = animeList.firstOrNull { it.id == target.animeId } ?: return@LaunchedEffect
+        val eps = selectedAnimeEpisodes[target.seasonId]
+            ?: selectedAnimeEpisodes.values.flatten()
+        val ep = eps.firstOrNull { it.id == target.episodeId } ?: return@LaunchedEffect
+        onResolved(anime, ep, safeResumeSeconds(target))
+    }
+}
+
+@Composable
+private fun HomeTabHost(
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    networkStatus: NetworkStatus,
+    isTabActive: Boolean,
+    homeListState: LazyListState,
+    onOpenAnime: (String) -> Unit,
+    onResumeEpisode: (WatchHistoryItem) -> Unit,
+    onOpenCategoryGrid: (title: String, categoryId: String?) -> Unit,
+    onOpenLogin: () -> Unit,
+    onOpenDownloads: () -> Unit
+) {
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val banners by viewModel.banners.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val animeList by viewModel.animeList.collectAsStateWithLifecycle()
+    val trendingAnime by viewModel.trendingAnime.collectAsStateWithLifecycle()
+    val recentAnime by viewModel.recentAnime.collectAsStateWithLifecycle()
+    val categoryAnimeMap by viewModel.categoryAnimeMap.collectAsStateWithLifecycle()
+    val newAnimeIds by viewModel.newAnimeIds.collectAsStateWithLifecycle()
+    val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
+    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
+    val isInitialLoading by viewModel.isInitialCatalogLoading.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+
+    HomeScreen(
+        strings = strings,
+        currentUser = currentUser,
+        banners = banners,
+        categories = categories,
+        animeList = animeList,
+        trendingAnime = trendingAnime,
+        recentAnime = recentAnime,
+        categoryAnimeMap = categoryAnimeMap,
+        newAnimeIds = newAnimeIds,
+        watchHistory = watchHistory,
+        recentSearches = recentSearches,
+        networkStatus = networkStatus,
+        isInitialLoading = isInitialLoading,
+        isRefreshing = isRefreshing,
+        isTabActive = isTabActive,
+        homeListState = homeListState,
+        searchResultsProvider = viewModel::searchAnime,
+        onRefresh = viewModel::refreshFeed,
+        onPrefetchAnime = viewModel::prefetchAnimeEpisodes,
+        onRecordSearch = viewModel::recordRecentSearch,
+        onClearRecentSearches = viewModel::clearRecentSearches,
+        onOpenAnime = onOpenAnime,
+        onResumeEpisode = onResumeEpisode,
+        onOpenCategoryGrid = onOpenCategoryGrid,
+        onOpenLogin = onOpenLogin,
+        onOpenDownloads = onOpenDownloads
+    )
+}
+
+@Composable
+private fun MyListTabHost(
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    onOpenLogin: () -> Unit,
+    onOpenAnime: (String) -> Unit
+) {
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val myListAnime by viewModel.myListAnime.collectAsStateWithLifecycle()
+    val newAnimeIds by viewModel.newAnimeIds.collectAsStateWithLifecycle()
+
+    MyListScreen(
+        currentUser = currentUser,
+        myListAnime = myListAnime,
+        newAnimeIds = newAnimeIds,
+        strings = strings,
+        gridState = gridState,
+        onOpenLogin = onOpenLogin,
+        onOpenAnime = onOpenAnime
+    )
+}
+
+@Composable
+private fun DownloadsTabHost(
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    networkStatus: NetworkStatus,
+    onPlayOffline: (AnimeItem, Episode) -> Unit
+) {
+    val downloadedEpisodes by viewModel.downloadedEpisodes.collectAsStateWithLifecycle()
+    val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
+
+    DownloadsScreen(
+        downloadedEpisodes = downloadedEpisodes,
+        activeDownloads = activeDownloads,
+        networkStatus = networkStatus,
+        strings = strings,
+        onPlayOffline = { dl ->
+            val dummyAnime = viewModel.animeList.value.firstOrNull { it.id == dl.animeId }
+                ?: AnimeItem(id = dl.animeId, title = dl.animeTitle, posterUrl = dl.posterUrl)
+            val offlineEp = Episode(
+                id = dl.episodeId,
+                animeId = dl.animeId,
+                seasonId = dl.seasonId,
+                title = dl.episodeTitle,
+                thumbnailUrl = dl.thumbnailUrl,
+                sources = listOf(VideoSource(dl.quality, dl.filePath, "direct"))
+            )
+            onPlayOffline(dummyAnime, offlineEp)
+        },
+        onDeleteDownloaded = viewModel::deleteDownloadedEpisode,
+        onPauseDownload = viewModel.downloadManager::pauseDownload,
+        onResumeDownload = { epId -> viewModel.downloadManager.resumeDownload(epId) },
+        onCancelDownload = viewModel.downloadManager::cancelDownload
+    )
+}
+
+@Composable
+private fun ProfileTabHost(
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    onOpenLogin: (Int) -> Unit,
+    onOpenAdminPanel: () -> Unit,
+    onOpenMyList: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenDownloads: () -> Unit
+) {
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+
+    ProfileScreen(
+        currentUser = currentUser,
+        settings = settings,
+        strings = strings,
+        onOpenLogin = onOpenLogin,
+        onOpenAdminPanel = {
+            if (currentUser?.isAdmin == true) {
+                onOpenAdminPanel()
+            }
+        },
+        onOpenMyList = onOpenMyList,
+        onOpenHistory = onOpenHistory,
+        onOpenDownloads = onOpenDownloads,
+        onSetLanguage = viewModel::setLanguage,
+        onSetAutoDownload = viewModel::setAutoDownload,
+        onSetWifiOnly = viewModel::setWifiOnlyDownload,
+        onSetMaxStorageMb = viewModel::setMaxStorageMb,
+        onClearCache = viewModel::clearAppCache,
+        onLogout = {
+            viewModel.signOut()
+            viewModel.emitToast(strings.logout)
+        }
+    )
+}
+
+@Composable
+private fun CategoryGridHost(
+    screen: AppScreen.CategoryGrid,
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    onBack: () -> Unit,
+    onOpenAnime: (String) -> Unit
+) {
+    val animeList by viewModel.animeList.collectAsStateWithLifecycle()
+    val newAnimeIds by viewModel.newAnimeIds.collectAsStateWithLifecycle()
+    val gridState = rememberLazyGridState()
+
+    val filteredItems by produceState<List<AnimeItem>?>(
+        initialValue = null,
+        animeList,
+        screen.genreFilter,
+        screen.categoryId
+    ) {
+        value = withContext(Dispatchers.Default) {
+            when {
+                screen.genreFilter != null -> {
+                    val key = ContentSanitizer.normalizeGenreKey(screen.genreFilter)
+                    animeList.filter { a ->
+                        a.genres.any { ContentSanitizer.normalizeGenreKey(it) == key }
+                    }
+                }
+                screen.categoryId == "__trending__" -> animeList.sortedByDescending { it.rating }
+                screen.categoryId == "__recent__" -> animeList.sortedByDescending { it.createdAt }
+                screen.categoryId == null -> animeList
+                else -> animeList.filter { it.categoryIds.contains(screen.categoryId) }
+            }
+        }
+    }
+
+    val resolvedItems = filteredItems
+    if (resolvedItems == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = NeonMagenta)
+        }
+    } else {
+        CategoryGridScreen(
+            title = screen.title,
+            items = resolvedItems,
+            newAnimeIds = newAnimeIds,
+            strings = strings,
+            gridState = gridState,
+            onLoadMoreFromNetwork = viewModel::loadMoreAnimeIfAvailable,
+            onBack = onBack,
+            onOpenAnime = onOpenAnime
+        )
+    }
+}
+
+@Composable
+private fun AnimeDetailHost(
+    animeId: String,
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    onBack: () -> Unit,
+    onRequireLogin: () -> Unit,
+    onPlayEpisode: (AnimeItem, Episode, Long) -> Unit,
+    onSelectGenre: (String) -> Unit
+) {
+    LaunchedEffect(animeId) {
+        viewModel.selectAnimeForDetail(animeId)
+    }
+
+    val animeList by viewModel.animeList.collectAsStateWithLifecycle()
+    val selectedAnimeEpisodes by viewModel.selectedAnimeEpisodes.collectAsStateWithLifecycle()
+    val myListIds by viewModel.myListIds.collectAsStateWithLifecycle()
+    val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
+    val downloadedEpisodes by viewModel.downloadedEpisodes.collectAsStateWithLifecycle()
+    val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
+
+    val anime = remember(animeList, animeId) {
+        animeList.firstOrNull { it.id == animeId }
+    }
+
+    AnimeDetailScreen(
+        anime = anime,
+        episodesBySeason = selectedAnimeEpisodes,
+        isInMyList = myListIds.contains(animeId),
+        watchHistory = watchHistory,
+        downloadedEpisodes = downloadedEpisodes,
+        activeDownloads = activeDownloads,
+        strings = strings,
+        onBack = onBack,
+        onToggleMyList = { id ->
+            viewModel.toggleMyList(id, onRequireLogin = onRequireLogin)
+        },
+        onPlayEpisode = { _, ep, _ ->
+            if (anime != null) {
+                val resume = safeResumeSeconds(watchHistory.firstOrNull { it.episodeId == ep.id })
+                onPlayEpisode(anime, ep, resume)
+            }
+        },
+        onDownloadEpisode = { seasonName, ep, src ->
+            if (anime != null) {
+                viewModel.startEpisodeDownload(anime, seasonName, ep, src)
+            }
+        },
+        onCancelDownload = viewModel.downloadManager::cancelDownload,
+        onSelectGenre = onSelectGenre
+    )
+}
+
+@Composable
+private fun AuthHost(
+    initialTab: Int,
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    petalCount: Int,
+    onBack: () -> Unit
+) {
+    val authLoading by viewModel.authLoading.collectAsStateWithLifecycle()
+    AuthScreen(
+        initialTab = initialTab,
+        isLoading = authLoading,
+        strings = strings,
+        petalCount = petalCount,
+        onBack = onBack,
+        onSignIn = viewModel::signIn,
+        onSignUp = viewModel::signUp,
+        onSendReset = viewModel::sendPasswordReset
+    )
+}
+
+@Composable
+private fun WatchHistoryHost(
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    onBack: () -> Unit,
+    onResumeEpisode: (WatchHistoryItem) -> Unit
+) {
+    val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
+    WatchHistoryScreen(
+        history = watchHistory,
+        strings = strings,
+        onBack = onBack,
+        onResumeEpisode = onResumeEpisode
+    )
+}
+
+@Composable
+private fun AdminHost(
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    onExit: () -> Unit
+) {
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val allUsers by viewModel.allUsers.collectAsStateWithLifecycle()
+    val banners by viewModel.banners.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val animeList by viewModel.animeList.collectAsStateWithLifecycle()
+    val allKnownGenres by viewModel.allKnownGenres.collectAsStateWithLifecycle()
+    val totalEpisodesCount by viewModel.totalEpisodesCount.collectAsStateWithLifecycle()
+    val selectedAnimeEpisodes by viewModel.selectedAnimeEpisodes.collectAsStateWithLifecycle()
+    val reports by viewModel.reports.collectAsStateWithLifecycle()
+
+    AdminPanelScreen(
+        currentUser = currentUser,
+        users = allUsers,
+        banners = banners,
+        categories = categories,
+        animeList = animeList,
+        allKnownGenres = allKnownGenres,
+        totalEpisodesCount = totalEpisodesCount,
+        selectedAnimeEpisodes = selectedAnimeEpisodes,
+        reports = reports,
+        strings = strings,
+        onRefreshDashboardStats = viewModel::refreshAdminDashboardStats,
+        onSelectAnimeForEpisodes = viewModel::selectAnimeForDetail,
+        onSaveBanner = viewModel::adminSaveBanner,
+        onDeleteBanner = viewModel::adminDeleteBanner,
+        onReorderBanners = viewModel::adminReorderBanners,
+        onSaveCategory = viewModel::adminSaveCategory,
+        onDeleteCategory = viewModel::adminDeleteCategory,
+        onReorderCategories = viewModel::adminReorderCategories,
+        onSaveAnime = viewModel::adminSaveAnime,
+        onDeleteAnime = viewModel::adminDeleteAnime,
+        onSaveSeason = viewModel::adminSaveSeason,
+        onDeleteSeason = viewModel::adminDeleteSeason,
+        onSaveEpisode = viewModel::adminSaveEpisode,
+        onBulkAddEpisodes = viewModel::adminBulkAddEpisodes,
+        onDeleteEpisode = viewModel::adminDeleteEpisode,
+        onReorderEpisodes = viewModel::adminReorderEpisodes,
+        onToggleUserRole = viewModel::adminToggleUserRole,
+        onToggleBanUser = viewModel::adminToggleBanUser,
+        onDeleteReport = viewModel::adminDeleteReport,
+        onExit = onExit
+    )
+}
+
+@Composable
+private fun PlayerHost(
+    screen: AppScreen.Player,
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    networkStatus: NetworkStatus,
+    isInPipMode: Boolean,
+    onBack: () -> Unit,
+    onUpdateEpisode: (Episode, Long) -> Unit,
+    onSelectGenre: (String) -> Unit,
+    onOpenRelatedAnime: (String) -> Unit
+) {
+    LaunchedEffect(screen.anime.id) {
+        viewModel.selectAnimeForDetail(screen.anime.id)
+    }
+
+    val selectedAnimeEpisodes by viewModel.selectedAnimeEpisodes.collectAsStateWithLifecycle()
+    val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
+    val downloadedEpisodes by viewModel.downloadedEpisodes.collectAsStateWithLifecycle()
+    val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
+
+    val related by produceState(initialValue = emptyList<AnimeItem>(), screen.anime.id) {
+        value = withContext(Dispatchers.Default) {
+            viewModel.computeRelatedAnime(screen.anime, 10)
+        }
+    }
+
+    VideoPlayerScreen(
+        anime = screen.anime,
+        episode = screen.episode,
+        allEpisodesBySeason = selectedAnimeEpisodes,
+        watchHistory = watchHistory,
+        downloadedEpisodes = downloadedEpisodes,
+        activeDownloads = activeDownloads,
+        relatedAnime = related,
+        initialResumeSec = screen.resumeSec,
+        networkStatus = networkStatus,
+        isInPipMode = isInPipMode,
+        strings = strings,
+        onBack = onBack,
+        onSelectEpisode = { nextEp ->
+            val resume = safeResumeSeconds(watchHistory.firstOrNull { it.episodeId == nextEp.id })
+            onUpdateEpisode(nextEp, resume)
+        },
+        onSelectGenre = onSelectGenre,
+        onOpenRelatedAnime = onOpenRelatedAnime,
+        onDownloadEpisode = { seasonName, ep, src ->
+            viewModel.startEpisodeDownload(screen.anime, seasonName, ep, src)
+        },
+        onCancelDownload = viewModel.downloadManager::cancelDownload,
+        onInspectOfflineFile = viewModel::inspectDownloadedFile,
+        onRemoveDamagedDownload = viewModel::removeDamagedDownload,
+        onOpenInBrowser = viewModel.downloadManager::openInBrowser,
+        onShowToast = viewModel::emitToast,
+        onSaveProgress = { ep, pos, dur ->
+            viewModel.saveWatchProgress(
+                anime = screen.anime,
+                episode = ep,
+                progressSec = pos,
+                durationSec = dur
+            )
+        },
+        onAutoDownloadNext = { nextEp ->
+            val sName = screen.anime.seasons
+                .firstOrNull { it.id == screen.episode.seasonId }?.name
+                ?: "Season 1"
+            viewModel.maybeAutoDownloadNextEpisode(screen.anime, sName, nextEp)
+        },
+        onReportBrokenLink = { url, reason ->
+            viewModel.submitBrokenLinkReport(
+                anime = screen.anime,
+                episode = screen.episode,
+                sourceUrl = url,
+                reason = reason
+            )
+        }
+    )
 }
 
 @Composable
@@ -1060,12 +1127,14 @@ private fun GalaxyBottomBar(
     labels: List<String>,
     onSelectTab: (MainTab) -> Unit
 ) {
-    val items = listOf(
-        NavItemSpec(MainTab.HOME, labels[0], Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-        NavItemSpec(MainTab.MY_LIST, labels[1], Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder, "nav_mylist"),
-        NavItemSpec(MainTab.DOWNLOADS, labels[2], Icons.Filled.Download, Icons.Outlined.Download, "nav_downloads"),
-        NavItemSpec(MainTab.PROFILE, labels[3], Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
-    )
+    val items = remember(labels) {
+        listOf(
+            NavItemSpec(MainTab.HOME, labels[0], Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+            NavItemSpec(MainTab.MY_LIST, labels[1], Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder, "nav_mylist"),
+            NavItemSpec(MainTab.DOWNLOADS, labels[2], Icons.Filled.Download, Icons.Outlined.Download, "nav_downloads"),
+            NavItemSpec(MainTab.PROFILE, labels[3], Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
+        )
+    }
 
     NavigationBar(
         containerColor = MidnightBgElevated,
@@ -1108,12 +1177,14 @@ private fun GalaxyNavigationRail(
     labels: List<String>,
     onSelectTab: (MainTab) -> Unit
 ) {
-    val items = listOf(
-        NavItemSpec(MainTab.HOME, labels[0], Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-        NavItemSpec(MainTab.MY_LIST, labels[1], Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder, "nav_mylist"),
-        NavItemSpec(MainTab.DOWNLOADS, labels[2], Icons.Filled.Download, Icons.Outlined.Download, "nav_downloads"),
-        NavItemSpec(MainTab.PROFILE, labels[3], Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
-    )
+    val items = remember(labels) {
+        listOf(
+            NavItemSpec(MainTab.HOME, labels[0], Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+            NavItemSpec(MainTab.MY_LIST, labels[1], Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder, "nav_mylist"),
+            NavItemSpec(MainTab.DOWNLOADS, labels[2], Icons.Filled.Download, Icons.Outlined.Download, "nav_downloads"),
+            NavItemSpec(MainTab.PROFILE, labels[3], Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
+        )
+    }
 
     NavigationRail(
         containerColor = MidnightBgElevated,

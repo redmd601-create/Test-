@@ -36,7 +36,6 @@ class PreferencesRepository(private val context: Context) {
         val CACHED_ANIME_JSON = stringPreferencesKey("cached_anime_json")
         val CACHED_CATEGORIES_JSON = stringPreferencesKey("cached_categories_json")
         val CACHED_BANNERS_JSON = stringPreferencesKey("cached_banners_json")
-        val DEVELOPER_DEBUG_MODE = booleanPreferencesKey("developer_debug_mode")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -44,8 +43,7 @@ class PreferencesRepository(private val context: Context) {
             language = prefs[Keys.LANGUAGE] ?: "en",
             autoDownloadEnabled = prefs[Keys.AUTO_DOWNLOAD] ?: false,
             wifiOnlyDownload = prefs[Keys.WIFI_ONLY] ?: true,
-            maxAutoDownloadMb = prefs[Keys.MAX_STORAGE_MB] ?: 2048,
-            developerDebugMode = prefs[Keys.DEVELOPER_DEBUG_MODE] ?: false
+            maxAutoDownloadMb = prefs[Keys.MAX_STORAGE_MB] ?: 2048
         )
     }
 
@@ -83,10 +81,6 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setMaxStorageMb(mb: Int) {
         context.dataStore.edit { it[Keys.MAX_STORAGE_MB] = mb }
-    }
-
-    suspend fun setDeveloperDebugMode(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.DEVELOPER_DEBUG_MODE] = enabled }
     }
 
     suspend fun cacheCatalogSnapshot(

@@ -160,8 +160,7 @@ data class AppSettings(
     val language: String = "en", // "en" | "bn"
     val autoDownloadEnabled: Boolean = false,
     val wifiOnlyDownload: Boolean = true,
-    val maxAutoDownloadMb: Int = 2048,
-    val developerDebugMode: Boolean = false
+    val maxAutoDownloadMb: Int = 2048
 )
 
 object ContentSanitizer {

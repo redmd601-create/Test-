@@ -154,9 +154,7 @@ fun AdminPanelScreen(
     var confirmDeleteAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MidnightBg)
+        modifier = Modifier.fillMaxSize()
     ) {
         // Distinct Dashboard Header
         Surface(

@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,13 +26,13 @@ import com.example.model.AnimeItem
 import com.example.model.UserProfile
 import com.example.ui.components.EmptyStateIllustration
 import com.example.ui.components.PosterCard
-import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.StarlightWhite
 
 @Composable
 fun MyListScreen(
     currentUser: UserProfile?,
     myListAnime: List<AnimeItem>,
+    newAnimeIds: Set<String> = emptySet(),
     strings: AppStrings,
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
     onOpenLogin: () -> Unit,
@@ -56,9 +55,7 @@ fun MyListScreen(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MidnightBg)
+        modifier = Modifier.fillMaxSize()
     ) {
         Text(
             text = strings.navMyList,
@@ -93,6 +90,7 @@ fun MyListScreen(
                 items(pagedItems, key = { it.id }, contentType = { "poster_card" }) { anime ->
                     PosterCard(
                         anime = anime,
+                        isNew = newAnimeIds.contains(anime.id),
                         newBadgeText = strings.newBadge,
                         onAnimeClick = onOpenAnime,
                         modifier = Modifier.fillMaxWidth()

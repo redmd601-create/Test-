@@ -44,7 +44,6 @@ import com.example.ui.theme.GalaxyBorder
 import com.example.ui.theme.GalaxySurface
 import com.example.ui.theme.GalaxySurfaceVariant
 import com.example.ui.theme.LavenderMuted
-import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
@@ -59,9 +58,7 @@ fun WatchHistoryScreen(
     BackHandler(onBack = onBack)
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MidnightBg)
+        modifier = Modifier.fillMaxSize()
     ) {
         Row(
             modifier = Modifier
@@ -90,10 +87,8 @@ fun WatchHistoryScreen(
             ) {
                 items(history, key = { it.episodeId }, contentType = { "history_row" }) { item ->
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onResumeEpisode(item) },
+                        onClick = { onResumeEpisode(item) },
+                        modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         color = GalaxySurface,
                         border = BorderStroke(1.dp, GalaxyBorder)

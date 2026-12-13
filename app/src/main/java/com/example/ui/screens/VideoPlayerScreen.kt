@@ -24,12 +24,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +55,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Brightness6
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -122,7 +119,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -203,7 +199,7 @@ private val PosterFallbackRadial = Brush.radialGradient(
     listOf(NeonPurple.copy(alpha = 0.45f), MidnightBg)
 )
 
-@kotlin.OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayerScreen(
@@ -217,7 +213,6 @@ fun VideoPlayerScreen(
     initialResumeSec: Long,
     networkStatus: NetworkStatus,
     isInPipMode: Boolean,
-    developerDebugMode: Boolean,
     strings: AppStrings,
     onBack: () -> Unit,
     onSelectEpisode: (Episode) -> Unit,
@@ -255,8 +250,6 @@ fun VideoPlayerScreen(
     var reportReason by remember { mutableStateOf("") }
     var expandDescription by rememberSaveable(anime.id) { mutableStateOf(false) }
     var showDownloadQualityDialog by remember { mutableStateOf(false) }
-    var localDebugToggle by rememberSaveable { mutableStateOf(false) }
-    val showDebugOverlay = developerDebugMode || localDebugToggle
 
     var linkCheckResult by remember(episode.id, selectedSource.url) { mutableStateOf<LinkTestResult?>(null) }
 
@@ -449,7 +442,6 @@ fun VideoPlayerScreen(
                         nextEpisodeUrl = nextEpisode?.sources?.firstOrNull()?.url,
                         isFullscreen = isFullscreen,
                         isInPipMode = isInPipMode,
-                        showDebugOverlay = showDebugOverlay,
                         linkCheckResult = linkCheckResult,
                         downloadedEntry = downloadedEntry,
                         isNetworkOnline = networkStatus.isOnline,
@@ -507,7 +499,6 @@ fun VideoPlayerScreen(
                                 bypassOfflineForEpisode = true
                             }
                         },
-                        onToggleDebugOverlay = { localDebugToggle = !localDebugToggle },
                         onInspectOfflineFile = onInspectOfflineFile,
                         onShowToast = onShowToast
                     )
@@ -582,20 +573,11 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                // a. Anime/Series TITLE + Episode Name (Long-press title toggles Debug Overlay)
+                // a. Anime/Series TITLE + Episode Name
                 item(key = "watch_title") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = {},
-                                onLongClick = {
-                                    localDebugToggle = !localDebugToggle
-                                    onShowToast(
-                                        if (localDebugToggle || developerDebugMode) "Debug overlay ON" else "Debug overlay OFF"
-                                    )
-                                }
-                            )
                             .testTag("watch_title_header")
                     ) {
                         Text(
@@ -937,7 +919,6 @@ private fun StableExoPlayerBox(
     nextEpisodeUrl: String?,
     isFullscreen: Boolean,
     isInPipMode: Boolean,
-    showDebugOverlay: Boolean,
     linkCheckResult: LinkTestResult?,
     downloadedEntry: DownloadedEpisode?,
     isNetworkOnline: Boolean,
@@ -955,7 +936,6 @@ private fun StableExoPlayerBox(
     onOpenInBrowser: () -> Unit,
     onSwitchToEmbed: () -> Unit,
     onDamagedLocalFile: (DownloadedEpisode) -> Unit,
-    onToggleDebugOverlay: () -> Unit,
     onInspectOfflineFile: (DownloadedEpisode?) -> OfflineFileDiagnostics,
     onShowToast: (String) -> Unit
 ) {
@@ -1018,8 +998,6 @@ private fun StableExoPlayerBox(
 
     var errorCodeName by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var lastEventName by remember { mutableStateOf("mount($episodeId)") }
-    var recentEvents by remember { mutableStateOf(listOf("mount($episodeId)")) }
     var lastKnownPositionMs by remember { mutableLongStateOf(0L) }
     var lastPlayToggleClickMs by remember { mutableLongStateOf(0L) }
 
@@ -1035,15 +1013,10 @@ private fun StableExoPlayerBox(
     var autoPlayCountdown by remember { mutableIntStateOf(-1) }
     var showLowQualityHint by remember { mutableStateOf(false) }
     var warmedNextEpisode by remember { mutableStateOf(false) }
-    var offlineTestDiag by remember { mutableStateOf<OfflineFileDiagnostics?>(null) }
     var appliedInitialResume by remember { mutableStateOf(false) }
 
-    fun pushDebugEvent(evt: String) {
-        lastEventName = evt
-        if (showDebugOverlay) {
-            recentEvents = (recentEvents + evt).takeLast(6)
-        }
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun pushDebugEvent(evt: String) = Unit
 
     val latestEpisode by rememberUpdatedState(episode)
     val latestHasNext by rememberUpdatedState(hasNext)
@@ -1832,9 +1805,6 @@ private fun StableExoPlayerBox(
                             modifier = Modifier.weight(1f)
                         )
                         if (isFullscreen) {
-                            IconButton(onClick = onToggleDebugOverlay) {
-                                Icon(Icons.Filled.BugReport, contentDescription = strings.debugOverlay, tint = if (showDebugOverlay) NeonMagenta else StarlightWhite)
-                            }
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 IconButton(onClick = onEnterPip) {
                                     Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "PiP", tint = StarlightWhite)
@@ -1880,14 +1850,6 @@ private fun StableExoPlayerBox(
                                         onClick = {
                                             showMoreMenu = false
                                             onOpenReport()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(strings.debugOverlay, color = StarlightWhite) },
-                                        leadingIcon = { Icon(Icons.Filled.BugReport, null, tint = if (showDebugOverlay) NeonMagenta else SakuraPink) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            onToggleDebugOverlay()
                                         }
                                     )
                                 }
@@ -2035,34 +1997,6 @@ private fun StableExoPlayerBox(
                     )
                 }
             }
-        }
-
-        // Player Debug Overlay (OFF by default; toggle via Settings > Developer or long-pressing episode title)
-        if (showDebugOverlay && !isInPipMode) {
-            PlayerDebugOverlay(
-                exoPlayer = exoPlayer,
-                episodeId = episodeId,
-                playerState = playerState,
-                exoPlaybackState = exoPlaybackState,
-                mediaUrl = mediaUrl,
-                isOfflineFile = isOfflineFile,
-                durationMs = durationMs,
-                videoWidth = videoWidth,
-                videoHeight = videoHeight,
-                recreateAttempt = recreateAttempt,
-                isSeekable = effectiveSeekable,
-                linkCheckResult = linkCheckResult,
-                errorCodeName = errorCodeName,
-                errorMessage = errorMessage,
-                lastEventName = lastEventName,
-                recentEvents = recentEvents,
-                offlineTestDiag = offlineTestDiag,
-                onTestDownload = { offlineTestDiag = onInspectOfflineFile(downloadedEntry) },
-                onClose = onToggleDebugOverlay,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 8.dp, top = 40.dp)
-            )
         }
     }
 }
@@ -2300,132 +2234,6 @@ private fun VideoPosterFallback(
             )
         }
     }
-}
-
-@Composable
-private fun PlayerDebugOverlay(
-    exoPlayer: ExoPlayer,
-    episodeId: String,
-    playerState: PlayerUiState,
-    exoPlaybackState: Int,
-    mediaUrl: String,
-    isOfflineFile: Boolean,
-    durationMs: Long,
-    videoWidth: Int,
-    videoHeight: Int,
-    recreateAttempt: Int,
-    isSeekable: Boolean,
-    linkCheckResult: LinkTestResult?,
-    errorCodeName: String?,
-    errorMessage: String?,
-    lastEventName: String,
-    recentEvents: List<String>,
-    offlineTestDiag: OfflineFileDiagnostics?,
-    onTestDownload: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var posSec by remember { mutableLongStateOf(0L) }
-    var bufSec by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(exoPlayer) {
-        while (true) {
-            posSec = (exoPlayer.currentPosition / 1000L).coerceAtLeast(0L)
-            bufSec = (exoPlayer.bufferedPosition / 1000L).coerceAtLeast(0L)
-            delay(350L)
-        }
-    }
-
-    val exoLabel = when (exoPlaybackState) {
-        Player.STATE_IDLE -> "IDLE"
-        Player.STATE_BUFFERING -> "BUFFERING"
-        Player.STATE_READY -> "READY"
-        Player.STATE_ENDED -> "ENDED"
-        else -> "?"
-    }
-    val shortSrc = if (mediaUrl.length > 42) "${mediaUrl.take(22)}...${mediaUrl.takeLast(16)}" else mediaUrl
-    val srcType = when {
-        isOfflineFile -> "offline-file"
-        mediaUrl.lowercase().contains(".m3u8") -> "HLS(.m3u8)"
-        else -> "direct"
-    }
-
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = Color.Black.copy(alpha = 0.84f),
-        border = BorderStroke(1.dp, NeonPurple.copy(alpha = 0.7f)),
-        modifier = modifier
-            .width(280.dp)
-            .testTag("player_debug_overlay")
-    ) {
-        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "PLAYER DEBUG",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
-                    color = NeonMagenta,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "Test download",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = SakuraPink,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(NeonPurple.copy(alpha = 0.35f))
-                        .clickable(onClick = onTestDownload)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    Icons.Filled.Close,
-                    contentDescription = "Close debug",
-                    tint = StarlightWhite,
-                    modifier = Modifier.size(14.dp).clickable(onClick = onClose)
-                )
-            }
-            DebugLine("ep", "$episodeId (recreate=$recreateAttempt)")
-            DebugLine("src", shortSrc)
-            DebugLine("type", srcType)
-            DebugLine("state", "${playerState.name} (exo=$exoLabel) ${videoWidth}x${videoHeight}")
-            DebugLine("time", "${posSec}s / ${durationMs / 1000L}s (buf=${bufSec}s)")
-            DebugLine("seekable", "exo=${exoPlayer.isCurrentMediaItemSeekable} range=$isSeekable")
-            if (linkCheckResult != null) {
-                DebugLine("http", "${linkCheckResult.statusCode} 206=${linkCheckResult.isSeekable} cors=${linkCheckResult.corsOk} ${linkCheckResult.contentType}")
-            }
-            DebugLine("event", lastEventName)
-            if (recentEvents.isNotEmpty()) {
-                DebugLine("trace", recentEvents.joinToString(" -> "))
-            }
-            if (errorCodeName != null || errorMessage != null) {
-                DebugLine("error", "${errorCodeName.orEmpty()} ${errorMessage.orEmpty()}", color = CrimsonError)
-            }
-            if (offlineTestDiag != null) {
-                val mb = String.format(Locale.US, "%.2f MB", offlineTestDiag.fileSizeBytes / (1024.0 * 1024.0))
-                DebugLine(
-                    "dlCheck",
-                    "ok=${offlineTestDiag.isPlayable} $mb ${offlineTestDiag.mimeType} ${offlineTestDiag.resolution}",
-                    color = if (offlineTestDiag.isPlayable) EmeraldSuccess else CrimsonError
-                )
-                offlineTestDiag.error?.let { DebugLine("dlErr", it, color = CrimsonError) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DebugLine(label: String, value: String, color: Color = StarlightWhite) {
-    Text(
-        text = "$label: $value",
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.5.sp,
-            lineHeight = 12.sp
-        ),
-        color = color,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
-    )
 }
 
 @Composable

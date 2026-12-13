@@ -128,9 +128,7 @@ fun AnimeDetailScreen(
 
     if (anime == null) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MidnightBg),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
             CircularProgressIndicator(color = NeonMagenta)
@@ -165,9 +163,7 @@ fun AnimeDetailScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MidnightBg),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 28.dp)
     ) {
         // Poster Hero Header
@@ -270,11 +266,9 @@ fun AnimeDetailScreen(
                             ) {
                                 validGenres.forEach { genre ->
                                     Surface(
+                                        onClick = { onSelectGenre(genre) },
                                         shape = RoundedCornerShape(99.dp),
-                                        color = GalaxySurfaceVariant.copy(alpha = 0.85f),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .clickable { onSelectGenre(genre) }
+                                        color = GalaxySurfaceVariant.copy(alpha = 0.85f)
                                     ) {
                                         Text(
                                             text = genre,
@@ -481,15 +475,13 @@ fun AnimeDetailScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     pendingEp.sources.forEach { src ->
                         Surface(
+                            onClick = {
+                                episodePendingQualityPick = null
+                                onDownloadEpisode(currentSeasonName, pendingEp, src)
+                            },
                             shape = RoundedCornerShape(12.dp),
                             color = GalaxySurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    episodePendingQualityPick = null
-                                    onDownloadEpisode(currentSeasonName, pendingEp, src)
-                                }
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(14.dp),
@@ -530,11 +522,10 @@ private fun EpisodeRowCard(
         episode.sources.joinToString(" • ") { it.quality }
     }
     Surface(
+        onClick = onPlayClick,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp)
-            .clip(EpisodeCardShape)
-            .clickable(onClick = onPlayClick),
+            .padding(horizontal = 16.dp, vertical = 5.dp),
         shape = EpisodeCardShape,
         color = GalaxySurface,
         border = EpisodeCardBorder

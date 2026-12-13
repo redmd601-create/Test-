@@ -14,7 +14,6 @@ import com.example.ui.screens.isZeroVideoDimensionsWithAudio
 import com.example.ui.screens.pickInitialSource
 import com.example.ui.screens.shouldRevealVideoSurface
 import com.example.ui.screens.shouldShowControlsDuringPlayback
-import com.example.ui.components.PerfMetricsTracker
 import com.example.util.DeviceCapabilityDetector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,31 +89,12 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun deviceCapabilityAndPerfMetricsTrackerWorkProperly() {
+    fun deviceCapabilityDetectorEvaluatesLowEndProperly() {
         assertTrue(DeviceCapabilityDetector.evaluateLowEndDevice(totalRamMb = 3800L, cpuCores = 8, isLowRamFlag = false))
         assertTrue(DeviceCapabilityDetector.evaluateLowEndDevice(totalRamMb = 6000L, cpuCores = 4, isLowRamFlag = false))
         assertTrue(DeviceCapabilityDetector.evaluateLowEndDevice(totalRamMb = 8000L, cpuCores = 8, isLowRamFlag = true))
         assertFalse(DeviceCapabilityDetector.evaluateLowEndDevice(totalRamMb = 8000L, cpuCores = 8, isLowRamFlag = false, slowStartupMs = 200L))
-        assertFalse(AppSettings().developerDebugMode)
-
-        assertEquals(60, PerfMetricsTracker.computeFps(30, 500_000_000L))
-        assertEquals(0, PerfMetricsTracker.computeFps(0, 500_000_000L))
-
-        val tracker = PerfMetricsTracker()
-        tracker.recordFrameDeltaMs(16.6f)
-        tracker.recordFrameDeltaMs(142.4f)
-        assertEquals(1, tracker.longTaskCount)
-        assertEquals(142, tracker.maxFrameMs)
-
-        var notifications = 0
-        var tNs = 1_000_000_000L
-        repeat(35) {
-            tNs += 16_666_667L
-            tracker.onFrame(tNs) { notifications++ }
-        }
-        assertTrue(notifications >= 1)
-        assertTrue(tracker.liveFps in 50..65)
-        assertTrue(tracker.minFps5s in 50..65)
+        assertFalse(AppSettings().autoDownloadEnabled)
     }
 
     @Test

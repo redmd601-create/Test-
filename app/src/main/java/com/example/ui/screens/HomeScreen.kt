@@ -4,9 +4,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,6 +73,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -90,8 +96,6 @@ import com.example.ui.components.AnimeSkeletonRow
 import com.example.ui.components.AppLogoView
 import com.example.ui.components.EmptyStateIllustration
 import com.example.ui.components.GalaxyAsyncImage
-import com.example.ui.components.GlassCard
-import com.example.ui.components.GradientButton
 import com.example.ui.components.OfflineBanner
 import com.example.ui.components.PosterCard
 import com.example.ui.theme.BrandGradientBrush
@@ -108,19 +112,20 @@ import com.example.ui.theme.StarlightWhite
 import com.example.util.NetworkStatus
 import kotlinx.coroutines.delay
 
-private val BannerShape = RoundedCornerShape(22.dp)
-private val BannerBorderStroke = BorderStroke(1.dp, GalaxyBorder.copy(alpha = 0.7f))
+private val BannerShape = RoundedCornerShape(20.dp)
+private val BannerCtaShape = RoundedCornerShape(14.dp)
 private val BannerOverlayBrush = Brush.verticalGradient(
     listOf(
         Color.Transparent,
-        MidnightBg.copy(alpha = 0.55f),
-        MidnightBg.copy(alpha = 0.94f)
+        Color(0x8C0B0614),
+        Color(0xF00B0614)
     )
 )
-private val BannerDotInactiveColor = LavenderMuted.copy(alpha = 0.35f)
+private val BannerDotInactiveColor = Color(0x59C4B5DF)
 private val ContinueCardShape = RoundedCornerShape(16.dp)
-private val ContinueCardBorder = BorderStroke(1.dp, GalaxyBorder)
-private val ContinueOverlayColor = MidnightBg.copy(alpha = 0.32f)
+private val ContinueOverlayColor = Color(0x520B0614)
+private val SearchCardShape = RoundedCornerShape(16.dp)
+private val ChipPillShape = RoundedCornerShape(99.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,6 +135,10 @@ fun HomeScreen(
     banners: List<BannerItem>,
     categories: List<Category>,
     animeList: List<AnimeItem>,
+    trendingAnime: List<AnimeItem>,
+    recentAnime: List<AnimeItem>,
+    categoryAnimeMap: Map<String, List<AnimeItem>>,
+    newAnimeIds: Set<String>,
     watchHistory: List<WatchHistoryItem>,
     recentSearches: List<String>,
     networkStatus: NetworkStatus,
@@ -159,30 +168,21 @@ fun HomeScreen(
 
     val rowItemCap = 12
 
-    val gridMatches = remember(activeGridQuery, animeList) {
+    val gridMatches = remember(activeGridQuery, animeList, showFullSearchGrid) {
         if (showFullSearchGrid) searchResultsProvider(activeGridQuery) else emptyList()
     }
 
-    val trendingAnime = remember(animeList) {
-        animeList.sortedByDescending { it.rating }.take(rowItemCap)
-    }
-    val recentAnime = remember(animeList) {
-        animeList.sortedByDescending { it.createdAt }.take(rowItemCap)
-    }
-    val categoryAnimeMap = remember(animeList, categories) {
-        categories.associate { cat ->
-            cat.id to animeList.filter { it.categoryIds.contains(cat.id) }.take(rowItemCap)
-        }
-    }
-    val filteredAnime = remember(animeList, selectedCategoryId) {
-        if (selectedCategoryId == null) {
-            animeList
+    val filteredAnime = remember(categoryAnimeMap, animeList, selectedCategoryId) {
+        val catId = selectedCategoryId
+        if (catId == null) {
+            emptyList()
         } else {
-            animeList.filter { it.categoryIds.contains(selectedCategoryId) }
+            categoryAnimeMap[catId]
+                ?: animeList.filter { it.categoryIds.contains(catId) }.take(rowItemCap)
         }
     }
 
-    // Defer episode prefetch until after first Home paint so initial scroll is silky smooth
+    // Defer episode prefetch until after first Home paint so initial scroll stays unobstructed
     LaunchedEffect(trendingAnime.firstOrNull()?.id) {
         if (trendingAnime.isNotEmpty()) {
             delay(650L)
@@ -199,11 +199,7 @@ fun HomeScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MidnightBg)
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
         // App Header
         Row(
             modifier = Modifier
@@ -311,6 +307,7 @@ fun HomeScreen(
                         PosterCard(
                             anime = anime,
                             newBadgeText = strings.newBadge,
+                            isNew = newAnimeIds.contains(anime.id),
                             onAnimeClick = onOpenAnime,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -332,7 +329,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // Category Filter Chips
+                // Lightweight Category Filter Pills
                 if (categories.isNotEmpty()) {
                     item(key = "category_chips", contentType = "category_chips") {
                         LazyRow(
@@ -340,46 +337,36 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             item(key = "cat_all", contentType = "chip") {
-                                val selected = selectedCategoryId == null
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { selectedCategoryId = null },
-                                    label = { Text(strings.allCategories) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = NeonPurple,
-                                        selectedLabelColor = StarlightWhite,
-                                        containerColor = GalaxySurface,
-                                        labelColor = LavenderMuted
-                                    )
+                                HomeCategoryPill(
+                                    label = strings.allCategories,
+                                    selected = selectedCategoryId == null,
+                                    activeColor = NeonPurple,
+                                    onClick = { selectedCategoryId = null }
                                 )
                             }
                             items(categories, key = { it.id }, contentType = { "chip" }) { cat ->
                                 val selected = selectedCategoryId == cat.id
-                                FilterChip(
+                                HomeCategoryPill(
+                                    label = cat.name,
                                     selected = selected,
+                                    activeColor = NeonMagenta,
                                     onClick = {
                                         selectedCategoryId = if (selected) null else cat.id
-                                    },
-                                    label = { Text(cat.name) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = NeonMagenta,
-                                        selectedLabelColor = StarlightWhite,
-                                        containerColor = GalaxySurface,
-                                        labelColor = LavenderMuted
-                                    )
+                                    }
                                 )
                             }
                         }
                     }
                 }
 
-                // Banner Carousel (auto-slide pauses when Home tab is inactive)
+                // Rebuilt Banner Carousel (smooth slide + zero-recomposition Canvas indicator)
                 if (banners.isNotEmpty() && selectedCategoryId == null) {
                     item(key = "banner_carousel", contentType = "banner_carousel") {
                         BannerCarousel(
                             banners = banners,
                             watchNowLabel = strings.watchNow,
                             isTabActive = isTabActive,
+                            homeScrollInProgressProvider = { homeListState.isScrollInProgress },
                             onOpenAnime = onOpenAnime,
                             onOpenExternalLink = { url ->
                                 runCatching {
@@ -456,10 +443,11 @@ fun HomeScreen(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        items(filteredAnime.take(rowItemCap), key = { it.id }, contentType = { "poster_card" }) { anime ->
+                                        items(filteredAnime, key = { it.id }, contentType = { "poster_card" }) { anime ->
                                             PosterCard(
                                                 anime = anime,
                                                 newBadgeText = strings.newBadge,
+                                                isNew = newAnimeIds.contains(anime.id),
                                                 onAnimeClick = onOpenAnime
                                             )
                                         }
@@ -473,7 +461,7 @@ fun HomeScreen(
                             AnimeHorizontalSection(
                                 title = strings.trendingTopRated,
                                 items = trendingAnime,
-                                maxItems = rowItemCap,
+                                newAnimeIds = newAnimeIds,
                                 newBadgeText = strings.newBadge,
                                 seeAllText = strings.seeAll,
                                 onSeeAll = { onOpenCategoryGrid(strings.trendingTopRated, "__trending__") },
@@ -486,7 +474,7 @@ fun HomeScreen(
                             AnimeHorizontalSection(
                                 title = strings.recentlyAdded,
                                 items = recentAnime,
-                                maxItems = rowItemCap,
+                                newAnimeIds = newAnimeIds,
                                 newBadgeText = strings.newBadge,
                                 seeAllText = strings.seeAll,
                                 onSeeAll = { onOpenCategoryGrid(strings.recentlyAdded, "__recent__") },
@@ -502,7 +490,7 @@ fun HomeScreen(
                                     AnimeHorizontalSection(
                                         title = cat.name,
                                         items = catAnime,
-                                        maxItems = rowItemCap,
+                                        newAnimeIds = newAnimeIds,
                                         newBadgeText = strings.newBadge,
                                         seeAllText = strings.seeAll,
                                         onSeeAll = { onOpenCategoryGrid(cat.name, cat.id) },
@@ -599,14 +587,14 @@ private fun HomeSearchBarSection(
         ),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = GalaxySurface,
-            unfocusedContainerColor = GalaxySurface.copy(alpha = 0.75f),
+            unfocusedContainerColor = GalaxySurface,
             focusedBorderColor = NeonMagenta,
             unfocusedBorderColor = GalaxyBorder,
             focusedTextColor = StarlightWhite,
             unfocusedTextColor = StarlightWhite,
             cursorColor = NeonMagenta
         ),
-        shape = RoundedCornerShape(16.dp),
+        shape = SearchCardShape,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
@@ -618,14 +606,16 @@ private fun HomeSearchBarSection(
     val showSuggestions = !showFullSearchGrid && (searchQuery.isNotBlank() || (isSearchFocused && recentSearches.isNotEmpty()))
     AnimatedVisibility(
         visible = showSuggestions,
-        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
-        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140))
+        enter = fadeIn(tween(140)),
+        exit = fadeOut(tween(110))
     ) {
-        GlassCard(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            cornerRadius = 16.dp
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(SearchCardShape)
+                .background(GalaxySurface)
+                .border(1.dp, GalaxyBorder, SearchCardShape)
         ) {
             Column(modifier = Modifier.padding(10.dp)) {
                 if (searchQuery.isBlank()) {
@@ -734,10 +724,36 @@ private fun HomeSearchBarSection(
 }
 
 @Composable
+private fun HomeCategoryPill(
+    label: String,
+    selected: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(ChipPillShape)
+            .background(if (selected) activeColor else GalaxySurface)
+            .border(1.dp, if (selected) activeColor else GalaxyBorder, ChipPillShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) StarlightWhite else LavenderMuted,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun BannerCarousel(
     banners: List<BannerItem>,
     watchNowLabel: String,
     isTabActive: Boolean,
+    homeScrollInProgressProvider: () -> Boolean,
     onOpenAnime: (String) -> Unit,
     onOpenExternalLink: (String) -> Unit
 ) {
@@ -747,10 +763,13 @@ private fun BannerCarousel(
         if (banners.size > 1 && isTabActive) {
             while (true) {
                 delay(4500L)
-                if (!pagerState.isScrollInProgress) {
+                if (!pagerState.isScrollInProgress && !homeScrollInProgressProvider()) {
                     runCatching {
                         val next = (pagerState.currentPage + 1) % banners.size
-                        pagerState.scrollToPage(next)
+                        pagerState.animateScrollToPage(
+                            page = next,
+                            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+                        )
                     }
                 }
             }
@@ -760,73 +779,83 @@ private fun BannerCarousel(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         HorizontalPager(
             state = pagerState,
-            key = { idx -> banners[idx].id },
+            key = { idx -> banners.getOrNull(idx)?.id ?: idx },
             contentPadding = PaddingValues(horizontal = 16.dp),
             pageSpacing = 12.dp,
             beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxWidth()
         ) { page ->
-            val banner = banners[page]
-            Surface(
-                shape = BannerShape,
-                color = GalaxySurface,
-                border = BannerBorderStroke,
+            val banner = banners.getOrNull(page) ?: return@HorizontalPager
+            val bannerClick = remember(banner.id, banner.actionType, banner.animeId, banner.linkUrl) {
+                {
+                    if (banner.actionType == "anime" && banner.animeId.isNotBlank()) {
+                        onOpenAnime(banner.animeId)
+                    } else if (banner.linkUrl.isNotBlank()) {
+                        onOpenExternalLink(banner.linkUrl)
+                    }
+                }
+            }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(206.dp)
+                    .clip(BannerShape)
+                    .background(GalaxySurface)
+                    .border(1.dp, GalaxyBorder, BannerShape)
+                    .clickable(onClick = bannerClick)
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    GalaxyAsyncImage(
-                        url = banner.imageUrl,
-                        contentDescription = banner.title,
-                        targetWidthPx = 640,
-                        targetHeightPx = 360,
-                        modifier = Modifier.fillMaxSize()
+                GalaxyAsyncImage(
+                    url = banner.imageUrl,
+                    contentDescription = banner.title,
+                    targetWidthPx = 560,
+                    targetHeightPx = 315,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(BannerOverlayBrush)
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = banner.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = StarlightWhite,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Box(
+                    Spacer(Modifier.height(10.dp))
+                    val btnText = if (banner.actionType == "anime") {
+                        watchNowLabel
+                    } else {
+                        banner.buttonText.ifBlank { "Open Link" }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(BannerOverlayBrush)
-                    )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(16.dp)
+                            .clip(BannerCtaShape)
+                            .background(BrandGradientBrush)
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
                     ) {
-                        Text(
-                            text = banner.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = StarlightWhite,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        val btnText = if (banner.actionType == "anime") {
-                            watchNowLabel
-                        } else {
-                            banner.buttonText.ifBlank { "Open Link" }
+                        if (banner.actionType == "anime") {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = StarlightWhite,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
                         }
-                        GradientButton(
+                        Text(
                             text = btnText,
-                            onClick = {
-                                if (banner.actionType == "anime" && banner.animeId.isNotBlank()) {
-                                    onOpenAnime(banner.animeId)
-                                } else if (banner.linkUrl.isNotBlank()) {
-                                    onOpenExternalLink(banner.linkUrl)
-                                }
-                            },
-                            leadingIcon = if (banner.actionType == "anime") {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = null,
-                                        tint = StarlightWhite,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            } else null,
-                            modifier = Modifier.height(40.dp)
+                            style = MaterialTheme.typography.labelLarge,
+                            color = StarlightWhite,
+                            maxLines = 1
                         )
                     }
                 }
@@ -835,40 +864,62 @@ private fun BannerCarousel(
 
         if (banners.size > 1) {
             Spacer(Modifier.height(10.dp))
-            BannerDotsRow(
+            BannerIndicatorCanvas(
                 count = banners.size,
-                currentPageProvider = { pagerState.currentPage }
+                currentPageProvider = { pagerState.currentPage },
+                pageOffsetProvider = { pagerState.currentPageOffsetFraction }
             )
         }
     }
 }
 
 @Composable
-private fun BannerDotsRow(
+private fun BannerIndicatorCanvas(
     count: Int,
-    currentPageProvider: () -> Int
+    currentPageProvider: () -> Int,
+    pageOffsetProvider: () -> Float
 ) {
-    val activePage = currentPageProvider()
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
+    // Reading pagerState strictly inside Canvas draw phase yields zero recompositions while sliding
+    val dotGapDp = 6.dp
+    val dotDiameterDp = 7.dp
+    val activePillWidthDp = 24.dp
+    val totalWidth = activePillWidthDp + (dotDiameterDp * (count - 1)) + (dotGapDp * (count - 1))
+
+    Canvas(
+        modifier = Modifier
+            .width(totalWidth)
+            .height(dotDiameterDp)
     ) {
-        for (index in 0 until count) {
-            val isActive = activePage == index
-            Box(
-                modifier = Modifier
-                    .height(7.dp)
-                    .width(if (isActive) 24.dp else 8.dp)
-                    .clip(CircleShape)
-                    .then(
-                        if (isActive) {
-                            Modifier.background(BrandGradientBrush)
-                        } else {
-                            Modifier.background(BannerDotInactiveColor)
-                        }
-                    )
+        val dotDiameter = dotDiameterDp.toPx()
+        val activeWidth = activePillWidthDp.toPx()
+        val gap = dotGapDp.toPx()
+        val corner = CornerRadius(dotDiameter / 2f, dotDiameter / 2f)
+
+        val currentPage = currentPageProvider().coerceIn(0, (count - 1).coerceAtLeast(0))
+        val fraction = pageOffsetProvider().coerceIn(-1f, 1f)
+        val continuousPage = (currentPage + fraction).coerceIn(0f, (count - 1).toFloat())
+
+        val step = dotDiameter + gap
+        val dotCenterOffset = (activeWidth - dotDiameter) / 2f
+
+        // Draw uniform inactive dots along the track
+        for (i in 0 until count) {
+            drawRoundRect(
+                color = BannerDotInactiveColor,
+                topLeft = Offset(i * step + dotCenterOffset, 0f),
+                size = Size(dotDiameter, dotDiameter),
+                cornerRadius = corner
             )
         }
+
+        // Smoothly interpolate active gradient pill across the exact track
+        val activeX = (continuousPage * step).coerceIn(0f, (size.width - activeWidth).coerceAtLeast(0f))
+        drawRoundRect(
+            brush = BrandGradientBrush,
+            topLeft = Offset(activeX, 0f),
+            size = Size(activeWidth, dotDiameter),
+            cornerRadius = corner
+        )
     }
 }
 
@@ -880,73 +931,70 @@ private fun ContinueWatchingCard(
     val clickModifier = remember(item.episodeId, onResumeEpisode) {
         Modifier.clickable { onResumeEpisode(item) }
     }
-    Surface(
+    Column(
         modifier = Modifier
             .width(172.dp)
             .clip(ContinueCardShape)
-            .then(clickModifier),
-        shape = ContinueCardShape,
-        color = GalaxySurface,
-        border = ContinueCardBorder
+            .background(GalaxySurface)
+            .border(1.dp, GalaxyBorder, ContinueCardShape)
+            .then(clickModifier)
     ) {
-        Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(98.dp)
+        ) {
+            GalaxyAsyncImage(
+                url = item.posterUrl,
+                contentDescription = item.animeTitle,
+                targetWidthPx = 280,
+                targetHeightPx = 160,
+                modifier = Modifier.fillMaxSize()
+            )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(98.dp)
+                    .fillMaxSize()
+                    .background(ContinueOverlayColor),
+                contentAlignment = Alignment.Center
             ) {
-                GalaxyAsyncImage(
-                    url = item.posterUrl,
-                    contentDescription = item.animeTitle,
-                    targetWidthPx = 280,
-                    targetHeightPx = 160,
-                    modifier = Modifier.fillMaxSize()
-                )
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(ContinueOverlayColor),
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(BrandGradientBrush),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(BrandGradientBrush),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            tint = StarlightWhite
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = StarlightWhite
+                    )
                 }
             }
-            LinearProgressIndicator(
-                progress = { item.progressFraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp),
-                color = NeonMagenta,
-                trackColor = GalaxySurfaceVariant
+        }
+        LinearProgressIndicator(
+            progress = { item.progressFraction },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp),
+            color = NeonMagenta,
+            trackColor = GalaxySurfaceVariant
+        )
+        Column(modifier = Modifier.padding(10.dp)) {
+            Text(
+                text = item.animeTitle,
+                style = MaterialTheme.typography.labelLarge,
+                color = StarlightWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Column(modifier = Modifier.padding(10.dp)) {
-                Text(
-                    text = item.animeTitle,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = StarlightWhite,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = item.episodeTitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SakuraPink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = item.episodeTitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = SakuraPink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -999,13 +1047,12 @@ private fun SectionHeader(
 private fun AnimeHorizontalSection(
     title: String,
     items: List<AnimeItem>,
-    maxItems: Int,
+    newAnimeIds: Set<String>,
     newBadgeText: String,
     seeAllText: String,
     onSeeAll: () -> Unit,
     onOpenAnime: (String) -> Unit
 ) {
-    val visibleItems = remember(items, maxItems) { items.take(maxItems) }
     Column {
         SectionHeader(title = title, actionLabel = seeAllText, onAction = onSeeAll)
         Spacer(Modifier.height(10.dp))
@@ -1013,10 +1060,11 @@ private fun AnimeHorizontalSection(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(visibleItems, key = { it.id }, contentType = { "poster_card" }) { anime ->
+            items(items, key = { it.id }, contentType = { "poster_card" }) { anime ->
                 PosterCard(
                     anime = anime,
                     newBadgeText = newBadgeText,
+                    isNew = newAnimeIds.contains(anime.id),
                     onAnimeClick = onOpenAnime
                 )
             }

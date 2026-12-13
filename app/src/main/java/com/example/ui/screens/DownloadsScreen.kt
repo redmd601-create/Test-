@@ -54,7 +54,6 @@ import com.example.ui.theme.GalaxyBorder
 import com.example.ui.theme.GalaxySurface
 import com.example.ui.theme.GalaxySurfaceVariant
 import com.example.ui.theme.LavenderMuted
-import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
@@ -79,9 +78,7 @@ fun DownloadsScreen(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MidnightBg)
+        modifier = Modifier.fillMaxSize()
     ) {
         Text(
             text = strings.downloadsTitle,
@@ -195,10 +192,9 @@ fun DownloadsScreen(
 
                 items(downloadedEpisodes, key = { it.episodeId }, contentType = { "downloaded_episode" }) { dl ->
                     Surface(
+                        onClick = { onPlayOffline(dl) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onPlayOffline(dl) }
                             .testTag("download_item_${dl.episodeId}"),
                         shape = RoundedCornerShape(16.dp),
                         color = GalaxySurface,

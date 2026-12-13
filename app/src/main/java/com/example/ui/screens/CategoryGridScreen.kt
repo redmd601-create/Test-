@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,13 +34,13 @@ import com.example.i18n.AppStrings
 import com.example.model.AnimeItem
 import com.example.ui.components.EmptyStateIllustration
 import com.example.ui.components.PosterCard
-import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.StarlightWhite
 
 @Composable
 fun CategoryGridScreen(
     title: String,
     items: List<AnimeItem>,
+    newAnimeIds: Set<String> = emptySet(),
     strings: AppStrings,
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
     onLoadMoreFromNetwork: () -> Unit,
@@ -74,9 +73,7 @@ fun CategoryGridScreen(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MidnightBg)
+        modifier = Modifier.fillMaxSize()
     ) {
         Row(
             modifier = Modifier
@@ -117,6 +114,7 @@ fun CategoryGridScreen(
                 items(pagedItems, key = { it.id }, contentType = { "poster_card" }) { anime ->
                     PosterCard(
                         anime = anime,
+                        isNew = newAnimeIds.contains(anime.id),
                         newBadgeText = strings.newBadge,
                         onAnimeClick = onOpenAnime,
                         modifier = Modifier.fillMaxWidth()

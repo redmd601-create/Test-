@@ -135,6 +135,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isInitialCatalogLoading = MutableStateFlow(true)
     val isInitialCatalogLoading: StateFlow<Boolean> = _isInitialCatalogLoading.asStateFlow()
 
+    val trendingAnime: StateFlow<List<AnimeItem>> = animeList
+        .map { list -> list.sortedByDescending { it.rating }.take(12) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentAnime: StateFlow<List<AnimeItem>> = animeList
+        .map { list -> list.sortedByDescending { it.createdAt }.take(12) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val categoryAnimeMap: StateFlow<Map<String, List<AnimeItem>>> = combine(animeList, categories) { list, cats ->
+        cats.associate { cat ->
+            cat.id to list.filter { it.categoryIds.contains(cat.id) }.take(12)
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val newAnimeIds: StateFlow<Set<String>> = animeList
+        .map { list ->
+            val now = System.currentTimeMillis()
+            list.asSequence()
+                .filter { ContentSanitizer.isRecentlyUpdated(it, now) }
+                .map { it.id }
+                .toSet()
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
     val allKnownGenres: StateFlow<List<String>> = animeList
         .map { list ->
             list.flatMap { it.genres }
@@ -151,6 +180,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.flatMapLatest { fbUser ->
         if (fbUser == null) flowOf(emptySet()) else firebase.observeMyList(fbUser.uid)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val myListAnime: StateFlow<List<AnimeItem>> = combine(animeList, myListIds) { list, ids ->
+        if (ids.isEmpty()) emptyList() else list.filter { ids.contains(it.id) }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val watchHistory: StateFlow<List<WatchHistoryItem>> = combine(authUserFlow, _postFirstPaintReady) { fbUser, ready ->
         if (ready) fbUser else null
@@ -549,10 +584,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMaxStorageMb(mb: Int) {
         viewModelScope.launch { prefs.setMaxStorageMb(mb) }
-    }
-
-    fun setDeveloperDebugMode(enabled: Boolean) {
-        viewModelScope.launch { prefs.setDeveloperDebugMode(enabled) }
     }
 
     fun clearAppCache() {

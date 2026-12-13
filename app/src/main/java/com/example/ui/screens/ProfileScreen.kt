@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,11 +29,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,13 +40,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -59,7 +56,6 @@ import com.example.i18n.AppStrings
 import com.example.model.AppSettings
 import com.example.model.UserProfile
 import com.example.ui.components.AppLogoView
-import com.example.ui.components.GlassCard
 import com.example.ui.components.GradientButton
 import com.example.ui.theme.BrandGradientBrush
 import com.example.ui.theme.CrimsonError
@@ -67,11 +63,14 @@ import com.example.ui.theme.GalaxyBorder
 import com.example.ui.theme.GalaxySurface
 import com.example.ui.theme.GalaxySurfaceVariant
 import com.example.ui.theme.LavenderMuted
-import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
+
+private val ProfileCardShape = RoundedCornerShape(16.dp)
+private val AccountCardShape = RoundedCornerShape(20.dp)
+private val SettingPillShape = RoundedCornerShape(10.dp)
 
 @Composable
 fun ProfileScreen(
@@ -87,128 +86,113 @@ fun ProfileScreen(
     onSetAutoDownload: (Boolean) -> Unit,
     onSetWifiOnly: (Boolean) -> Unit,
     onSetMaxStorageMb: (Int) -> Unit,
-    onSetDeveloperDebugMode: (Boolean) -> Unit,
-    onRunPerfCheck: () -> Unit,
-    onShowToast: (String) -> Unit,
     onClearCache: () -> Unit,
     onLogout: () -> Unit
 ) {
     var showAboutDialog by remember { mutableStateOf(false) }
-    var versionTapCount by remember { mutableIntStateOf(0) }
-
-    fun handleVersionTap() {
-        val nextCount = versionTapCount + 1
-        if (nextCount >= 5) {
-            versionTapCount = 0
-            val nextEnabled = !settings.developerDebugMode
-            onSetDeveloperDebugMode(nextEnabled)
-            onShowToast(
-                if (nextEnabled) strings.developerModeEnabledToast
-                else strings.developerModeDisabledToast
-            )
-        } else {
-            versionTapCount = nextCount
-        }
-    }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MidnightBg),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item(key = "header_title") {
+        item(key = "header_title", contentType = "header") {
             Text(
                 text = strings.navProfile,
                 style = MaterialTheme.typography.headlineMedium,
-                color = StarlightWhite
+                color = StarlightWhite,
+                modifier = Modifier.padding(bottom = 4.dp)
             )
         }
 
         // Account Card
-        item(key = "account_card") {
+        item(key = "account_card", contentType = "account_card") {
             if (currentUser == null) {
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(AccountCardShape)
+                        .background(GalaxySurface)
+                        .border(1.dp, GalaxyBorder, AccountCardShape)
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    AppLogoView(size = 64.dp, cornerRadius = 18.dp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(strings.guestTitle, style = MaterialTheme.typography.titleLarge, color = StarlightWhite)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = strings.guestSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LavenderMuted
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        AppLogoView(size = 64.dp, cornerRadius = 18.dp)
-                        Spacer(Modifier.height(12.dp))
-                        Text(strings.guestTitle, style = MaterialTheme.typography.titleLarge, color = StarlightWhite)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = strings.guestSubtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = LavenderMuted
+                        GradientButton(
+                            text = strings.login,
+                            onClick = { onOpenLogin(0) },
+                            testTag = "profile_login_button",
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(Modifier.height(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        OutlinedButton(
+                            onClick = { onOpenLogin(1) },
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, NeonPurple),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("profile_signup_button")
                         ) {
-                            GradientButton(
-                                text = strings.login,
-                                onClick = { onOpenLogin(0) },
-                                testTag = "profile_login_button",
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedButton(
-                                onClick = { onOpenLogin(1) },
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, NeonPurple),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("profile_signup_button")
-                            ) {
-                                Text(strings.signUp, color = StarlightWhite)
-                            }
+                            Text(strings.signUp, color = StarlightWhite)
                         }
                     }
                 }
             } else {
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
-                    Row(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(AccountCardShape)
+                        .background(GalaxySurface)
+                        .border(1.dp, GalaxyBorder, AccountCardShape)
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val initial = currentUser.name.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .size(60.dp)
+                            .clip(CircleShape)
+                            .background(BrandGradientBrush),
+                        contentAlignment = Alignment.Center
                     ) {
-                        val initial = currentUser.name.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+                        Text(
+                            text = initial,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = StarlightWhite,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(currentUser.name, style = MaterialTheme.typography.titleLarge, color = StarlightWhite)
+                        Text(currentUser.email, style = MaterialTheme.typography.bodyMedium, color = LavenderMuted)
+                        Spacer(Modifier.height(6.dp))
                         Box(
                             modifier = Modifier
-                                .size(62.dp)
-                                .clip(CircleShape)
-                                .background(BrandGradientBrush),
-                            contentAlignment = Alignment.Center
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (currentUser.isAdmin) Color(0x40F107A3) else Color(0x387B2FF7))
+                                .border(1.dp, if (currentUser.isAdmin) NeonMagenta else NeonPurple, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = initial,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = StarlightWhite,
-                                fontWeight = FontWeight.ExtraBold
+                                text = if (currentUser.isAdmin) strings.adminBadge else strings.memberBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SakuraPink,
+                                fontWeight = FontWeight.Bold
                             )
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(currentUser.name, style = MaterialTheme.typography.titleLarge, color = StarlightWhite)
-                            Text(currentUser.email, style = MaterialTheme.typography.bodyMedium, color = LavenderMuted)
-                            Spacer(Modifier.height(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (currentUser.isAdmin) NeonMagenta.copy(alpha = 0.25f) else NeonPurple.copy(alpha = 0.22f),
-                                border = BorderStroke(1.dp, if (currentUser.isAdmin) NeonMagenta else NeonPurple)
-                            ) {
-                                Text(
-                                    text = if (currentUser.isAdmin) strings.adminBadge else strings.memberBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SakuraPink,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
                         }
                     }
                 }
@@ -217,274 +201,224 @@ fun ProfileScreen(
 
         // Admin Panel Entry (Strictly only visible to admins)
         if (currentUser?.isAdmin == true) {
-            item(key = "admin_entry") {
-                Surface(
+            item(key = "admin_entry", contentType = "admin_entry") {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(ProfileCardShape)
                         .background(BrandGradientBrush)
                         .clickable(onClick = onOpenAdminPanel)
+                        .padding(16.dp)
                         .testTag("profile_admin_panel_button"),
-                    shape = RoundedCornerShape(18.dp),
-                    color = androidx.compose.ui.graphics.Color.Transparent
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = StarlightWhite, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.adminPanel, style = MaterialTheme.typography.titleMedium, color = StarlightWhite)
-                            Text("Manage banners, anime, episodes & users", style = MaterialTheme.typography.labelSmall, color = StarlightWhite.copy(alpha = 0.85f))
+                    Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = StarlightWhite, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.adminPanel, style = MaterialTheme.typography.titleMedium, color = StarlightWhite)
+                        Text(
+                            text = "Manage banners, anime, episodes & users",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xE0FFFFFF)
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = StarlightWhite)
+                }
+            }
+        }
+
+        // Flat, independent shortcut rows (no monolithic stacked card)
+        item(key = "shortcut_mylist", contentType = "action_row") {
+            ProfileFlatActionCard(
+                icon = Icons.Filled.Bookmark,
+                title = strings.navMyList,
+                onClick = onOpenMyList
+            )
+        }
+
+        if (currentUser != null) {
+            item(key = "shortcut_history", contentType = "action_row") {
+                ProfileFlatActionCard(
+                    icon = Icons.Filled.History,
+                    title = strings.watchHistory,
+                    onClick = onOpenHistory
+                )
+            }
+        }
+
+        item(key = "shortcut_downloads", contentType = "action_row") {
+            ProfileFlatActionCard(
+                icon = Icons.Filled.Download,
+                title = strings.downloadsTitle,
+                onClick = onOpenDownloads
+            )
+        }
+
+        // Settings Section Header
+        item(key = "settings_header", contentType = "section_header") {
+            Text(
+                text = strings.settings,
+                style = MaterialTheme.typography.titleLarge,
+                color = StarlightWhite,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+
+        // Flat Language Setting Item
+        item(key = "setting_language", contentType = "language_row") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ProfileCardShape)
+                    .background(GalaxySurface)
+                    .border(1.dp, GalaxyBorder, ProfileCardShape)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.Language, contentDescription = null, tint = SakuraPink)
+                Spacer(Modifier.width(10.dp))
+                Text(strings.language, style = MaterialTheme.typography.titleSmall, color = StarlightWhite, modifier = Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsOptionPill(
+                        label = "EN",
+                        selected = settings.language == "en",
+                        selectedColor = NeonPurple,
+                        onClick = { onSetLanguage("en") }
+                    )
+                    SettingsOptionPill(
+                        label = "বাংলা",
+                        selected = settings.language == "bn",
+                        selectedColor = NeonMagenta,
+                        onClick = { onSetLanguage("bn") }
+                    )
+                }
+            }
+        }
+
+        // Flat Smart Auto-Download Toggle Item
+        item(key = "setting_auto_download", contentType = "switch_row") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ProfileCardShape)
+                    .background(GalaxySurface)
+                    .border(1.dp, GalaxyBorder, ProfileCardShape)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(strings.autoDownloadNext, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
+                    Text(strings.autoDownloadSubtitle, style = MaterialTheme.typography.labelSmall, color = LavenderMuted)
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = settings.autoDownloadEnabled,
+                    onCheckedChange = onSetAutoDownload,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = StarlightWhite,
+                        checkedTrackColor = NeonMagenta
+                    )
+                )
+            }
+        }
+
+        if (settings.autoDownloadEnabled) {
+            item(key = "setting_wifi_only", contentType = "switch_row") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ProfileCardShape)
+                        .background(GalaxySurface)
+                        .border(1.dp, GalaxyBorder, ProfileCardShape)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.wifiOnly, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
+                        Text(strings.wifiOnlySubtitle, style = MaterialTheme.typography.labelSmall, color = LavenderMuted)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.wifiOnlyDownload,
+                        onCheckedChange = onSetWifiOnly,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = StarlightWhite,
+                            checkedTrackColor = NeonPurple
+                        )
+                    )
+                }
+            }
+
+            item(key = "setting_storage_limit", contentType = "storage_row") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ProfileCardShape)
+                        .background(GalaxySurface)
+                        .border(1.dp, GalaxyBorder, ProfileCardShape)
+                        .padding(14.dp)
+                ) {
+                    Text(strings.storageLimit, style = MaterialTheme.typography.labelLarge, color = LavenderMuted)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB", 5120 to "5 GB").forEach { (mb, label) ->
+                            SettingsOptionPill(
+                                label = label,
+                                selected = settings.maxAutoDownloadMb == mb,
+                                selectedColor = NeonPurple,
+                                onClick = { onSetMaxStorageMb(mb) }
+                            )
                         }
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = StarlightWhite)
                     }
                 }
             }
         }
 
-        // Shortcuts
-        item(key = "shortcuts") {
-            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
-                Column {
-                    ProfileActionRow(
-                        icon = Icons.Filled.Bookmark,
-                        title = strings.navMyList,
-                        onClick = onOpenMyList
-                    )
-                    HorizontalDivider(color = GalaxyBorder.copy(alpha = 0.5f))
-                    if (currentUser != null) {
-                        ProfileActionRow(
-                            icon = Icons.Filled.History,
-                            title = strings.watchHistory,
-                            onClick = onOpenHistory
-                        )
-                        HorizontalDivider(color = GalaxyBorder.copy(alpha = 0.5f))
-                    }
-                    ProfileActionRow(
-                        icon = Icons.Filled.Download,
-                        title = strings.downloadsTitle,
-                        onClick = onOpenDownloads
-                    )
-                }
+        // Flat Clear Cache Item
+        item(key = "setting_clear_cache", contentType = "action_row") {
+            ProfileFlatActionCard(
+                icon = Icons.Filled.CleaningServices,
+                title = strings.clearCache,
+                showArrow = false,
+                onClick = onClearCache
+            )
+        }
+
+        // Flat About, Version, Logout Items
+        item(key = "about_row", contentType = "action_row") {
+            ProfileFlatActionCard(
+                icon = Icons.Filled.Info,
+                title = strings.about,
+                onClick = { showAboutDialog = true }
+            )
+        }
+
+        item(key = "version_row", contentType = "version_row") {
+            Surface(
+                shape = ProfileCardShape,
+                color = GalaxySurface,
+                border = BorderStroke(1.dp, GalaxyBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_version_row")
+            ) {
+                Text(
+                    text = "${strings.version}: ${AppConfig.APP_VERSION}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = LavenderMuted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                )
             }
         }
 
-        // Settings
-        item(key = "settings") {
-            Text(strings.settings, style = MaterialTheme.typography.titleLarge, color = StarlightWhite)
-            Spacer(Modifier.height(8.dp))
-            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Language Toggle (English / Bangla)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.Language, contentDescription = null, tint = SakuraPink)
-                        Spacer(Modifier.width(10.dp))
-                        Text(strings.language, style = MaterialTheme.typography.titleSmall, color = StarlightWhite, modifier = Modifier.weight(1f))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
-                                selected = settings.language == "en",
-                                onClick = { onSetLanguage("en") },
-                                label = { Text("EN") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = NeonPurple,
-                                    selectedLabelColor = StarlightWhite,
-                                    containerColor = GalaxySurfaceVariant,
-                                    labelColor = LavenderMuted
-                                )
-                            )
-                            FilterChip(
-                                selected = settings.language == "bn",
-                                onClick = { onSetLanguage("bn") },
-                                label = { Text("বাংলা") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = NeonMagenta,
-                                    selectedLabelColor = StarlightWhite,
-                                    containerColor = GalaxySurfaceVariant,
-                                    labelColor = LavenderMuted
-                                )
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = GalaxyBorder.copy(alpha = 0.45f))
-
-                    // Smart Auto-Download Toggle
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.autoDownloadNext, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
-                            Text(strings.autoDownloadSubtitle, style = MaterialTheme.typography.labelSmall, color = LavenderMuted)
-                        }
-                        Switch(
-                            checked = settings.autoDownloadEnabled,
-                            onCheckedChange = onSetAutoDownload,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = StarlightWhite,
-                                checkedTrackColor = NeonMagenta
-                            )
-                        )
-                    }
-
-                    if (settings.autoDownloadEnabled) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(strings.wifiOnly, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
-                                Text(strings.wifiOnlySubtitle, style = MaterialTheme.typography.labelSmall, color = LavenderMuted)
-                            }
-                            Switch(
-                                checked = settings.wifiOnlyDownload,
-                                onCheckedChange = onSetWifiOnly,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = StarlightWhite,
-                                    checkedTrackColor = NeonPurple
-                                )
-                            )
-                        }
-
-                        Column {
-                            Text(strings.storageLimit, style = MaterialTheme.typography.labelLarge, color = LavenderMuted)
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB", 5120 to "5 GB").forEach { (mb, label) ->
-                                    FilterChip(
-                                        selected = settings.maxAutoDownloadMb == mb,
-                                        onClick = { onSetMaxStorageMb(mb) },
-                                        label = { Text(label) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = NeonPurple,
-                                            selectedLabelColor = StarlightWhite,
-                                            containerColor = GalaxySurfaceVariant,
-                                            labelColor = LavenderMuted
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = GalaxyBorder.copy(alpha = 0.45f))
-
-                    // Developer Mode (Live FPS HUD + Perf Check + Player Debug, OFF by default)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.developerMode, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
-                            Text(strings.developerModeSubtitle, style = MaterialTheme.typography.labelSmall, color = LavenderMuted)
-                        }
-                        Switch(
-                            checked = settings.developerDebugMode,
-                            onCheckedChange = onSetDeveloperDebugMode,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = StarlightWhite,
-                                checkedTrackColor = NeonPurple
-                            ),
-                            modifier = Modifier.testTag("settings_developer_switch")
-                        )
-                    }
-
-                    if (settings.developerDebugMode) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(GalaxySurfaceVariant.copy(alpha = 0.65f))
-                                .clickable(onClick = onRunPerfCheck)
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                .testTag("settings_run_perf_check"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Filled.Speed, contentDescription = null, tint = NeonMagenta)
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = strings.runPerformanceCheck,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = StarlightWhite,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = LavenderMuted)
-                        }
-                    }
-
-                    HorizontalDivider(color = GalaxyBorder.copy(alpha = 0.45f))
-
-                    // Clear Cache
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onClearCache)
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.CleaningServices, contentDescription = null, tint = SakuraPink)
-                        Spacer(Modifier.width(10.dp))
-                        Text(strings.clearCache, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
-                    }
-                }
-            }
-        }
-
-        // About, 5-tap Version & Logout
-        item(key = "about_logout") {
-            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
-                Column {
-                    ProfileActionRow(
-                        icon = Icons.Filled.Info,
-                        title = strings.about,
-                        onClick = { showAboutDialog = true }
-                    )
-                    HorizontalDivider(color = GalaxyBorder.copy(alpha = 0.5f))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = ::handleVersionTap)
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .testTag("settings_version_tap_row"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(
-                                text = "${strings.version}: ${AppConfig.APP_VERSION}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = StarlightWhite
-                            )
-                            Text(
-                                text = strings.versionTapHint,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LavenderMuted
-                            )
-                        }
-                        if (versionTapCount in 1..4) {
-                            Text(
-                                text = "${5 - versionTapCount} left",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SakuraPink
-                            )
-                        }
-                    }
-                    if (currentUser != null) {
-                        HorizontalDivider(color = GalaxyBorder.copy(alpha = 0.5f))
-                        ProfileActionRow(
-                            icon = Icons.AutoMirrored.Filled.Logout,
-                            title = strings.logout,
-                            tint = CrimsonError,
-                            onClick = onLogout
-                        )
-                    }
-                }
+        if (currentUser != null) {
+            item(key = "logout_row", contentType = "action_row") {
+                ProfileFlatActionCard(
+                    icon = Icons.AutoMirrored.Filled.Logout,
+                    title = strings.logout,
+                    tint = CrimsonError,
+                    onClick = onLogout
+                )
             }
         }
     }
@@ -507,11 +441,7 @@ fun ProfileScreen(
                     Text(
                         text = "${strings.version}: ${AppConfig.APP_VERSION}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = SakuraPink,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = ::handleVersionTap)
-                            .padding(vertical = 4.dp)
+                        color = SakuraPink
                     )
                 }
             },
@@ -525,15 +455,19 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun ProfileActionRow(
+private fun ProfileFlatActionCard(
     icon: ImageVector,
     title: String,
-    tint: androidx.compose.ui.graphics.Color = SakuraPink,
+    tint: Color = SakuraPink,
+    showArrow: Boolean = true,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(ProfileCardShape)
+            .background(GalaxySurface)
+            .border(1.dp, GalaxyBorder, ProfileCardShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -541,6 +475,33 @@ private fun ProfileActionRow(
         Icon(icon, contentDescription = null, tint = tint)
         Spacer(Modifier.width(12.dp))
         Text(title, style = MaterialTheme.typography.titleSmall, color = StarlightWhite, modifier = Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = LavenderMuted)
+        if (showArrow) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = LavenderMuted)
+        }
+    }
+}
+
+@Composable
+private fun SettingsOptionPill(
+    label: String,
+    selected: Boolean,
+    selectedColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(SettingPillShape)
+            .background(if (selected) selectedColor else GalaxySurfaceVariant)
+            .border(1.dp, if (selected) selectedColor else GalaxyBorder, SettingPillShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) StarlightWhite else LavenderMuted,
+            maxLines = 1
+        )
     }
 }
