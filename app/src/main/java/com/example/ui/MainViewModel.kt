@@ -21,16 +21,22 @@ import com.example.model.BannerItem
 import com.example.model.BrokenLinkReport
 import com.example.model.Category
 import com.example.model.ContentSanitizer
+import com.example.model.DownloadBannerState
 import com.example.model.DownloadedEpisode
 import com.example.model.Episode
+import com.example.model.SearchSortOption
 import com.example.model.Season
 import com.example.model.UserProfile
 import com.example.model.VideoSource
 import com.example.model.WatchHistoryItem
 import com.example.util.DeviceCapability
 import com.example.util.DeviceCapabilityDetector
+import com.example.util.LiveSearchSuggestion
 import com.example.util.NetworkMonitor
 import com.example.util.NetworkStatus
+import com.example.util.SearchEngine
+import com.example.util.SearchIndex
+import com.example.util.SearchQueryResults
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
@@ -118,6 +124,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val activeDownloads: StateFlow<Map<String, ActiveDownload>> = downloadManager.activeDownloads
+    val downloadBannerState: StateFlow<DownloadBannerState?> = downloadManager.downloadBannerState
+
+    val notifPromptState: StateFlow<Pair<String, Long>> = prefs.notifPromptStateFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "none" to 0L)
 
     private val authUserFlow = firebase.authStateFlow()
 
@@ -176,6 +186,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctBy { ContentSanitizer.normalizeGenreKey(it) }
                 .sorted()
         }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val searchIndex: StateFlow<SearchIndex> = combine(animeList, categories) { list, cats ->
+        SearchEngine.buildIndex(list, cats)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SearchIndex())
+
+    private val rawTrendingSearchStats = _postFirstPaintReady
+        .flatMapLatest { ready ->
+            if (ready) firebase.observeTrendingSearchStats(limit = 10) else flowOf(emptyList())
+        }
+
+    private val rawMostSearchedAnimeStats = _postFirstPaintReady
+        .flatMapLatest { ready ->
+            if (ready) firebase.observeMostSearchedAnimeStats(limit = 10) else flowOf(emptyList())
+        }
+
+    val trendingSearchTerms: StateFlow<List<String>> = combine(rawTrendingSearchStats, animeList) { stats, list ->
+        SearchEngine.buildTrendingTerms(stats, list, limit = 10)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val mostSearchedAnime: StateFlow<List<AnimeItem>> = combine(rawMostSearchedAnimeStats, animeList) { stats, list ->
+        SearchEngine.buildMostSearchedAnime(stats, list, limit = 8)
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -420,18 +458,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun searchAnime(query: String): List<AnimeItem> = filterAndRankSearch(animeList.value, query)
 
+    fun buildLiveSearchSuggestions(query: String): List<LiveSearchSuggestion> =
+        SearchEngine.buildLiveSuggestions(searchIndex.value, query)
+
+    fun searchCatalog(
+        query: String,
+        genreFilter: String? = null,
+        sortOption: SearchSortOption = SearchSortOption.RELEVANCE
+    ): SearchQueryResults = SearchEngine.searchResults(
+        index = searchIndex.value,
+        rawQuery = query,
+        genreFilter = genreFilter,
+        sortOption = sortOption
+    )
+
     fun computeRelatedAnime(current: AnimeItem, limit: Int = 10): List<AnimeItem> =
         rankRelatedAnime(current, animeList.value, limit)
 
     fun recordRecentSearch(query: String) {
+        val clean = ContentSanitizer.sanitizeText(query)
+        if (clean.isBlank()) return
         viewModelScope.launch {
-            prefs.addRecentSearch(ContentSanitizer.sanitizeText(query))
+            prefs.addRecentSearch(clean)
         }
+        firebase.incrementSearchStat(clean)
+    }
+
+    fun recordAnimeOpenedFromSearch(anime: AnimeItem, typedQuery: String = "") {
+        val statTerm = ContentSanitizer.sanitizeText(typedQuery).ifBlank { anime.title }
+        viewModelScope.launch {
+            prefs.addRecentSearch(statTerm)
+        }
+        firebase.incrementSearchStat(statTerm)
+        firebase.incrementAnimeSearchCount(anime.id)
     }
 
     fun clearRecentSearches() {
         viewModelScope.launch {
             prefs.clearRecentSearches()
+        }
+    }
+
+    fun saveNotificationPromptDecision(decision: String, dismissedAtMs: Long = 0L) {
+        viewModelScope.launch {
+            prefs.setNotificationPromptDecision(decision, dismissedAtMs)
+        }
+    }
+
+    fun probeNetworkReachability(targetUrl: String = "") {
+        viewModelScope.launch {
+            networkMonitor.probeReachability(targetUrl)
         }
     }
 

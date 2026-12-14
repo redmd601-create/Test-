@@ -1,20 +1,35 @@
 package com.example
 
+import android.os.Build
 import com.example.model.AnimeItem
+import com.example.model.AnimeSearchStat
 import com.example.model.AppSettings
+import com.example.model.Category
 import com.example.model.ContentSanitizer
+import com.example.model.DownloadedEpisode
+import com.example.model.SearchSortOption
+import com.example.model.SearchStat
 import com.example.model.VideoSource
 import com.example.ui.filterAndRankSearch
 import com.example.ui.rankRelatedAnime
+import com.example.ui.screens.NextEpisodeAction
+import com.example.ui.screens.accumulateDoubleTapSeconds
+import com.example.ui.screens.canSelectEpisodeForPlayback
 import com.example.ui.screens.clampSeekTargetMs
+import com.example.ui.screens.computeEffectiveControlsVisibleForSeek
 import com.example.ui.screens.computeShouldShowPauseIcon
 import com.example.ui.screens.findLowerQualitySource
 import com.example.ui.screens.formatMillis
 import com.example.ui.screens.isZeroVideoDimensionsWithAudio
 import com.example.ui.screens.pickInitialSource
+import com.example.ui.screens.resolveNextEpisodeAction
+import com.example.ui.screens.resolveVerifiedDownloadedIds
 import com.example.ui.screens.shouldRevealVideoSurface
 import com.example.ui.screens.shouldShowControlsDuringPlayback
 import com.example.util.DeviceCapabilityDetector
+import com.example.util.DownloadNotificationHelper
+import com.example.util.LiveSearchSuggestion
+import com.example.util.SearchEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -74,7 +89,6 @@ class ExampleUnitTest {
 
     @Test
     fun episodeSwitchVideoRevealAndCodecChecksBehaveCorrectly() {
-        // Fresh/switched episode starts hidden until STATE_READY + video size > 0 + active frame/playing
         assertFalse(shouldRevealVideoSurface(firstFrameRendered = false, isPlaying = false, playbackStateReady = true, videoWidth = 0, videoHeight = 0))
         assertFalse(shouldRevealVideoSurface(firstFrameRendered = false, isPlaying = true, playbackStateReady = true, videoWidth = 0, videoHeight = 0))
         assertFalse(shouldRevealVideoSurface(firstFrameRendered = true, isPlaying = false, playbackStateReady = true, videoWidth = 0, videoHeight = 0))
@@ -82,7 +96,6 @@ class ExampleUnitTest {
         assertTrue(shouldRevealVideoSurface(firstFrameRendered = true, isPlaying = false, playbackStateReady = true, videoWidth = 1280, videoHeight = 720))
         assertTrue(shouldRevealVideoSurface(firstFrameRendered = false, isPlaying = true, playbackStateReady = true, videoWidth = 1280, videoHeight = 720))
 
-        // Audio playing with 0x0 video triggers unsupported video check instead of frozen thumbnail
         assertTrue(isZeroVideoDimensionsWithAudio(isPlaying = true, videoWidth = 0, videoHeight = 0, hasAudioTrack = true))
         assertFalse(isZeroVideoDimensionsWithAudio(isPlaying = true, videoWidth = 1920, videoHeight = 1080, hasAudioTrack = true))
         assertFalse(isZeroVideoDimensionsWithAudio(isPlaying = false, videoWidth = 0, videoHeight = 0, hasAudioTrack = true))
@@ -99,11 +112,9 @@ class ExampleUnitTest {
 
     @Test
     fun loadingControlsStayVisibleAndPlayButtonReflectsActiveIntent() {
-        // Controls stay visible during loading/buffering even if controlsVisible flag was false
         assertTrue(shouldShowControlsDuringPlayback(controlsVisible = false, isPlaying = false, isLoadingOrBuffering = true, isLocked = false))
         assertFalse(shouldShowControlsDuringPlayback(controlsVisible = false, isPlaying = true, isLoadingOrBuffering = false, isLocked = false))
 
-        // During loading, play button shows Pause (active playing intent) when autoplayWhenReady=true, toggles cleanly to Play when paused
         assertTrue(computeShouldShowPauseIcon(isPlaying = false, isLoadingOrBuffering = true, autoplayWhenReady = true))
         assertFalse(computeShouldShowPauseIcon(isPlaying = false, isLoadingOrBuffering = true, autoplayWhenReady = false))
         assertTrue(computeShouldShowPauseIcon(isPlaying = true, isLoadingOrBuffering = false, autoplayWhenReady = true))
@@ -198,4 +209,201 @@ class ExampleUnitTest {
         assertFalse(ranked.any { it.id == "none" })
         assertEquals(listOf("both", "one_g", "cat_only"), ranked.map { it.id })
     }
+
+    @Test
+    fun searchEngineNormalizesQueriesMatchesAllActionAndOrdersSuggestions() {
+        assertEquals("solo level", SearchEngine.normalizeQuery("  Solo-Level!!  "))
+        assertEquals("solo_leveling", SearchEngine.normalizeStatKey("Solo.Leveling!"))
+
+        val a1 = AnimeItem(
+            id = "a1",
+            title = "Solo Leveling",
+            genres = listOf("Action", "Fantasy"),
+            rating = 9.4,
+            createdAt = 100L
+        )
+        val a2 = AnimeItem(
+            id = "a2",
+            title = "Edge of Solo",
+            genres = listOf("Action", "Sci-Fi"),
+            rating = 8.2,
+            createdAt = 300L
+        )
+        val a3 = AnimeItem(
+            id = "a3",
+            title = "Shadow Hunters",
+            genres = listOf("Action"),
+            description = "Fast sword battles",
+            categoryIds = listOf("cat_hot"),
+            rating = 9.8,
+            createdAt = 200L
+        )
+        val a4 = AnimeItem(
+            id = "a4",
+            title = "Sweet Slice",
+            genres = listOf("Romance", "Comedy"),
+            rating = 9.0,
+            createdAt = 400L
+        )
+        val cats = listOf(Category(id = "cat_hot", name = "Action Hits"))
+        val index = SearchEngine.buildIndex(listOf(a2, a3, a1, a4), cats)
+
+        // Ordered live suggestions: startsWith -> contains -> genres/categories
+        val soloSuggestions = SearchEngine.buildLiveSuggestions(index, "  SOLO ")
+        val animeSuggestions = soloSuggestions.filterIsInstance<LiveSearchSuggestion.AnimeSuggestion>()
+        assertEquals(listOf("a1", "a2"), animeSuggestions.map { it.anime.id })
+
+        // Typing "action" yields taxonomy + matching action anime when searching
+        val actionResults = SearchEngine.searchResults(index, "  action! ", sortOption = SearchSortOption.RELEVANCE)
+        assertEquals(setOf("a1", "a2", "a3"), actionResults.items.map { it.id }.toSet())
+
+        // Sort options: Newest vs Top Rated
+        val newest = SearchEngine.searchResults(index, "action", sortOption = SearchSortOption.NEWEST)
+        assertEquals(listOf("a2", "a3", "a1"), newest.items.map { it.id })
+
+        val topRated = SearchEngine.searchResults(index, "action", sortOption = SearchSortOption.TOP_RATED)
+        assertEquals(listOf("a3", "a1", "a2"), topRated.items.map { it.id })
+
+        // Refine by genre chip
+        val refined = SearchEngine.searchResults(index, "action", genreFilter = "Sci-Fi")
+        assertEquals(listOf("a2"), refined.items.map { it.id })
+    }
+
+    @Test
+    fun searchStatsFallbackFillsTrendingAndMostSearchedCleanly() {
+        val catalog = listOf(
+            AnimeItem(id = "1", title = "Top Rated", rating = 9.8, createdAt = 100L),
+            AnimeItem(id = "2", title = "Brand New", rating = 7.5, createdAt = 900L),
+            AnimeItem(id = "3", title = "Mid Show", rating = 8.4, createdAt = 400L)
+        )
+
+        val fallbackTerms = SearchEngine.buildTrendingTerms(emptyList(), catalog, limit = 10)
+        assertEquals(3, fallbackTerms.size)
+        assertTrue(fallbackTerms.contains("Top Rated"))
+        assertTrue(fallbackTerms.contains("Brand New"))
+
+        val liveStats = listOf(SearchStat(termKey = "isekai", displayTerm = "Isekai", count = 50L))
+        val mergedTerms = SearchEngine.buildTrendingTerms(liveStats, catalog, limit = 10)
+        assertEquals("Isekai", mergedTerms.first())
+
+        val statsAnime = listOf(AnimeSearchStat(animeId = "3", searchCount = 99L))
+        val mostSearched = SearchEngine.buildMostSearchedAnime(statsAnime, catalog, limit = 3)
+        assertEquals("3", mostSearched.first().id)
+    }
+
+    @Test
+    fun notificationPermissionPromptRespectsApiLevelAndSevenDaySnooze() {
+        val now = 1_700_000_000_000L
+        assertFalse(
+            DownloadNotificationHelper.shouldShowPermissionPrompt(
+                sdkInt = Build.VERSION_CODES.S,
+                hasPermission = false,
+                decision = "none",
+                dismissedAtMs = 0L,
+                nowMs = now
+            )
+        )
+        assertTrue(
+            DownloadNotificationHelper.shouldShowPermissionPrompt(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                hasPermission = false,
+                decision = "none",
+                dismissedAtMs = 0L,
+                nowMs = now
+            )
+        )
+        assertFalse(
+            DownloadNotificationHelper.shouldShowPermissionPrompt(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                hasPermission = false,
+                decision = "allowed",
+                dismissedAtMs = 0L,
+                nowMs = now
+            )
+        )
+        // Dismissed 2 days ago -> stay hidden
+        assertFalse(
+            DownloadNotificationHelper.shouldShowPermissionPrompt(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                hasPermission = false,
+                decision = "later",
+                dismissedAtMs = now - (2L * 24 * 60 * 60 * 1000L),
+                nowMs = now
+            )
+        )
+        // Dismissed 7 days ago -> eligible again
+        assertTrue(
+            DownloadNotificationHelper.shouldShowPermissionPrompt(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                hasPermission = false,
+                decision = "later",
+                dismissedAtMs = now - DownloadNotificationHelper.SEVEN_DAYS_MS,
+                nowMs = now
+            )
+        )
+    }
+
+    @Test
+    fun offlineEpisodeGuardPreventsSwitchingToNonDownloadedEpisode() {
+        val verified = resolveVerifiedDownloadedIds(
+            downloadedEpisodes = listOf(
+                DownloadedEpisode(episodeId = "ep1", filePath = "/offline/ep1.mp4", verified = true),
+                DownloadedEpisode(episodeId = "ep3", filePath = "/offline/ep3.mp4", verified = false)
+            ),
+            fileExists = { it == "/offline/ep1.mp4" }
+        )
+        assertEquals(setOf("ep1"), verified)
+        assertTrue(canSelectEpisodeForPlayback("ep1", isOnline = false, verifiedDownloadedIds = verified))
+        assertFalse(canSelectEpisodeForPlayback("ep2", isOnline = false, verifiedDownloadedIds = verified))
+        assertTrue(canSelectEpisodeForPlayback("ep2", isOnline = true, verifiedDownloadedIds = verified))
+
+        assertEquals(
+            NextEpisodeAction.OFFLINE_EXIT_TO_DOWNLOADS,
+            resolveNextEpisodeAction(hasNextEpisode = true, isOnline = false, isNextDownloaded = false)
+        )
+        assertEquals(
+            NextEpisodeAction.PLAY_NEXT,
+            resolveNextEpisodeAction(hasNextEpisode = true, isOnline = false, isNextDownloaded = true)
+        )
+        assertEquals(
+            NextEpisodeAction.PLAY_NEXT,
+            resolveNextEpisodeAction(hasNextEpisode = true, isOnline = true, isNextDownloaded = false)
+        )
+        assertEquals(
+            NextEpisodeAction.NONE,
+            resolveNextEpisodeAction(hasNextEpisode = false, isOnline = false, isNextDownloaded = false)
+        )
+    }
+
+    @Test
+    fun doubleTapSeekAccumulatesOnSameSideAndKeepsControlsHidden() {
+        val firstRight = accumulateDoubleTapSeconds(currentSide = 0, newSide = 1, currentAccumSec = 0, stepSec = 10)
+        assertEquals(10, firstRight)
+        val secondRight = accumulateDoubleTapSeconds(currentSide = 1, newSide = 1, currentAccumSec = firstRight, stepSec = 10)
+        assertEquals(20, secondRight)
+        val switchLeft = accumulateDoubleTapSeconds(currentSide = 1, newSide = -1, currentAccumSec = secondRight, stepSec = -10)
+        assertEquals(-10, switchLeft)
+
+        // Even while ExoPlayer briefly buffers right after double-tap seek, controls must stay hidden!
+        assertFalse(
+            computeEffectiveControlsVisibleForSeek(
+                controlsVisible = false,
+                isPlaying = true,
+                isSpinning = true,
+                isDoubleTapSeeking = true,
+                isLocked = false
+            )
+        )
+        // Normal buffering (not double-tap) shows loading controls as before
+        assertTrue(
+            computeEffectiveControlsVisibleForSeek(
+                controlsVisible = false,
+                isPlaying = true,
+                isSpinning = true,
+                isDoubleTapSeeking = false,
+                isLocked = false
+            )
+        )
+    }
 }
+

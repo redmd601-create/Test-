@@ -2,14 +2,10 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,9 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -42,31 +34,21 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,19 +57,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.config.AppConfig
@@ -108,9 +85,7 @@ import com.example.ui.theme.GalaxyBorder
 import com.example.ui.theme.GalaxySurface
 import com.example.ui.theme.GalaxySurfaceVariant
 import com.example.ui.theme.LavenderMuted
-import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NeonMagenta
-import com.example.ui.theme.NeonPink
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
@@ -129,7 +104,6 @@ private val BannerOverlayBrush = Brush.verticalGradient(
 private val BannerDotInactiveColor = Color(0x59C4B5DF)
 private val ContinueCardShape = RoundedCornerShape(16.dp)
 private val ContinueOverlayColor = Color(0x520B0614)
-private val SearchCardShape = RoundedCornerShape(16.dp)
 private val ChipPillShape = RoundedCornerShape(99.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -145,17 +119,14 @@ fun HomeScreen(
     categoryAnimeMap: Map<String, List<AnimeItem>>,
     newAnimeIds: Set<String>,
     watchHistory: List<WatchHistoryItem>,
-    recentSearches: List<String>,
     networkStatus: NetworkStatus,
     isInitialLoading: Boolean,
     isRefreshing: Boolean,
     isTabActive: Boolean = true,
     homeListState: LazyListState = rememberLazyListState(),
-    searchResultsProvider: (String) -> List<AnimeItem>,
     onRefresh: () -> Unit,
     onPrefetchAnime: (String) -> Unit = {},
-    onRecordSearch: (String) -> Unit,
-    onClearRecentSearches: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenAnime: (String) -> Unit,
     onResumeEpisode: (WatchHistoryItem) -> Unit,
     onOpenCategoryGrid: (title: String, categoryId: String?) -> Unit,
@@ -163,12 +134,7 @@ fun HomeScreen(
     onOpenDownloads: () -> Unit
 ) {
     val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val searchFocusRequester = remember { FocusRequester() }
 
-    var showFullSearchGrid by rememberSaveable { mutableStateOf(false) }
-    var activeGridQuery by rememberSaveable { mutableStateOf("") }
-    var clearSearchNonce by remember { mutableIntStateOf(0) }
     var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val sectionRowStates = remember { mutableMapOf<String, LazyListState>() }
@@ -176,10 +142,6 @@ fun HomeScreen(
     val bannerPagerState = rememberPagerState(pageCount = { banners.size })
 
     val rowItemCap = 12
-
-    val gridMatches = remember(activeGridQuery, animeList, showFullSearchGrid) {
-        if (showFullSearchGrid) searchResultsProvider(activeGridQuery) else emptyList()
-    }
 
     val filteredAnime = remember(categoryAnimeMap, animeList, selectedCategoryId) {
         val catId = selectedCategoryId
@@ -199,17 +161,8 @@ fun HomeScreen(
         }
     }
 
-    if (showFullSearchGrid) {
-        BackHandler {
-            showFullSearchGrid = false
-            activeGridQuery = ""
-            clearSearchNonce += 1
-            focusManager.clearFocus()
-        }
-    }
-
     Column(modifier = Modifier.fillMaxSize()) {
-        // App Header
+        // App Header (search icon opens full-screen Search page)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -235,7 +188,7 @@ fun HomeScreen(
                 )
             }
             IconButton(
-                onClick = { searchFocusRequester.requestFocus() },
+                onClick = onOpenSearch,
                 modifier = Modifier.testTag("header_search_button")
             ) {
                 Icon(
@@ -264,30 +217,6 @@ fun HomeScreen(
             }
         }
 
-        // Isolated Search Bar + Suggestions (typing never recomposes the Home feed below!)
-        HomeSearchBarSection(
-            strings = strings,
-            animeList = animeList,
-            recentSearches = recentSearches,
-            searchFocusRequester = searchFocusRequester,
-            clearSearchNonce = clearSearchNonce,
-            showFullSearchGrid = showFullSearchGrid,
-            searchResultsProvider = searchResultsProvider,
-            onRecordSearch = onRecordSearch,
-            onClearRecentSearches = onClearRecentSearches,
-            onOpenAnime = onOpenAnime,
-            onShowGrid = { query ->
-                activeGridQuery = query
-                showFullSearchGrid = true
-                focusManager.clearFocus()
-            },
-            onExitGrid = {
-                showFullSearchGrid = false
-                activeGridQuery = ""
-                focusManager.clearFocus()
-            }
-        )
-
         if (!networkStatus.isOnline) {
             OfflineBanner(
                 title = strings.offlineBannerTitle,
@@ -297,37 +226,7 @@ fun HomeScreen(
             )
         }
 
-        if (showFullSearchGrid) {
-            if (gridMatches.isEmpty()) {
-                EmptyStateIllustration(
-                    title = strings.noResultsTitle,
-                    subtitle = strings.noResultsSubtitle,
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 112.dp),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items(gridMatches, key = { it.id }, contentType = { "poster_card" }) { anime ->
-                        PosterCard(
-                            anime = anime,
-                            cardHeight = null,
-                            newBadgeText = strings.newBadge,
-                            isNew = newAnimeIds.contains(anime.id),
-                            onAnimeClick = onOpenAnime,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-            return
-        }
-
-        // Main Home Feed with Pull-to-Refresh
+        // Main Home Feed (Starts directly with Category Chips, then Banner)
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
@@ -370,7 +269,7 @@ fun HomeScreen(
                     }
                 }
 
-                // Rebuilt Banner Carousel (smooth slide + zero-recomposition Canvas indicator)
+                // Banner Carousel (smooth slide + zero-recomposition Canvas indicator)
                 if (banners.isNotEmpty() && selectedCategoryId == null) {
                     item(key = "banner_carousel", contentType = "banner_carousel") {
                         BannerCarousel(
@@ -530,223 +429,6 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeSearchBarSection(
-    strings: AppStrings,
-    animeList: List<AnimeItem>,
-    recentSearches: List<String>,
-    searchFocusRequester: FocusRequester,
-    clearSearchNonce: Int,
-    showFullSearchGrid: Boolean,
-    searchResultsProvider: (String) -> List<AnimeItem>,
-    onRecordSearch: (String) -> Unit,
-    onClearRecentSearches: () -> Unit,
-    onOpenAnime: (String) -> Unit,
-    onShowGrid: (String) -> Unit,
-    onExitGrid: () -> Unit
-) {
-    val focusManager = LocalFocusManager.current
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var debouncedQuery by rememberSaveable { mutableStateOf("") }
-    var isSearchFocused by remember { mutableStateOf(false) }
-
-    LaunchedEffect(clearSearchNonce) {
-        if (clearSearchNonce > 0) {
-            searchQuery = ""
-            debouncedQuery = ""
-        }
-    }
-
-    LaunchedEffect(searchQuery) {
-        if (searchQuery.isBlank()) {
-            debouncedQuery = ""
-        } else {
-            delay(250L)
-            debouncedQuery = searchQuery
-            if (showFullSearchGrid) {
-                onShowGrid(searchQuery)
-            }
-        }
-    }
-
-    val liveMatches = remember(debouncedQuery, animeList) {
-        searchResultsProvider(debouncedQuery)
-    }
-
-    OutlinedTextField(
-        value = searchQuery,
-        onValueChange = {
-            searchQuery = it
-            if (it.isBlank()) onExitGrid()
-        },
-        placeholder = {
-            Text(
-                text = strings.searchPlaceholder,
-                color = LavenderMuted,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        },
-        leadingIcon = {
-            Icon(Icons.Filled.Search, contentDescription = null, tint = SakuraPink)
-        },
-        trailingIcon = {
-            if (searchQuery.isNotEmpty() || showFullSearchGrid) {
-                IconButton(onClick = {
-                    searchQuery = ""
-                    onExitGrid()
-                }) {
-                    Icon(Icons.Filled.Close, contentDescription = strings.clear, tint = LavenderMuted)
-                }
-            }
-        },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(
-            onSearch = {
-                if (searchQuery.isNotBlank()) {
-                    onRecordSearch(searchQuery)
-                    onShowGrid(searchQuery)
-                }
-            }
-        ),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = GalaxySurface,
-            unfocusedContainerColor = GalaxySurface,
-            focusedBorderColor = NeonMagenta,
-            unfocusedBorderColor = GalaxyBorder,
-            focusedTextColor = StarlightWhite,
-            unfocusedTextColor = StarlightWhite,
-            cursorColor = NeonMagenta
-        ),
-        shape = SearchCardShape,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .focusRequester(searchFocusRequester)
-            .onFocusChanged { isSearchFocused = it.isFocused }
-            .testTag("home_search_input")
-    )
-
-    val showSuggestions = !showFullSearchGrid && (searchQuery.isNotBlank() || (isSearchFocused && recentSearches.isNotEmpty()))
-    AnimatedVisibility(
-        visible = showSuggestions,
-        enter = fadeIn(tween(140)),
-        exit = fadeOut(tween(110))
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .clip(SearchCardShape)
-                .background(GalaxySurface)
-                .border(1.dp, GalaxyBorder, SearchCardShape)
-        ) {
-            Column(modifier = Modifier.padding(10.dp)) {
-                if (searchQuery.isBlank()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.recentSearches,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = SakuraPink
-                        )
-                        TextButton(onClick = onClearRecentSearches) {
-                            Text(strings.clear, color = LavenderMuted)
-                        }
-                    }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(recentSearches, key = { it }, contentType = { "recent_chip" }) { recent ->
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    searchQuery = recent
-                                    onShowGrid(recent)
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Filled.History,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text(recent) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = GalaxySurfaceVariant,
-                                    labelColor = StarlightWhite,
-                                    iconColor = LavenderMuted
-                                )
-                            )
-                        }
-                    }
-                } else if (liveMatches.isEmpty()) {
-                    Text(
-                        text = strings.noResultsTitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LavenderMuted,
-                        modifier = Modifier.padding(8.dp)
-                    )
-                } else {
-                    liveMatches.take(5).forEach { match ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onRecordSearch(match.title)
-                                    searchQuery = ""
-                                    focusManager.clearFocus()
-                                    onOpenAnime(match.id)
-                                }
-                                .padding(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            GalaxyAsyncImage(
-                                url = match.posterUrl,
-                                contentDescription = match.title,
-                                targetWidthPx = 120,
-                                targetHeightPx = 180,
-                                modifier = Modifier
-                                    .width(38.dp)
-                                    .aspectRatio(2f / 3f)
-                                    .clip(RoundedCornerShape(8.dp))
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = match.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = StarlightWhite,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${match.type.uppercase()} • ${match.year}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = LavenderMuted
-                                )
-                            }
-                        }
-                    }
-                    if (liveMatches.size > 5) {
-                        TextButton(
-                            onClick = {
-                                onRecordSearch(searchQuery)
-                                onShowGrid(searchQuery)
-                            },
-                            modifier = Modifier.align(Alignment.End)
-                        ) {
-                            Text("${strings.seeAll} (${liveMatches.size})", color = NeonPink)
                         }
                     }
                 }
@@ -942,7 +624,6 @@ private fun BannerIndicatorCanvas(
         val step = dotDiameter + gap
         val dotCenterOffset = (activeWidth - dotDiameter) / 2f
 
-        // Draw uniform inactive dots along the track
         for (i in 0 until count) {
             drawRoundRect(
                 color = BannerDotInactiveColor,
@@ -952,7 +633,6 @@ private fun BannerIndicatorCanvas(
             )
         }
 
-        // Smoothly interpolate active gradient pill across the exact track
         val activeX = (continuousPage * step).coerceIn(0f, (size.width - activeWidth).coerceAtLeast(0f))
         drawRoundRect(
             brush = BrandGradientBrush,

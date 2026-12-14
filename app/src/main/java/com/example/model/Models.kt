@@ -137,6 +137,7 @@ data class DownloadedEpisode(
 )
 
 enum class DownloadStatus {
+    QUEUED,
     DOWNLOADING,
     PAUSED,
     FAILED
@@ -154,6 +155,36 @@ data class ActiveDownload(
     val status: DownloadStatus = DownloadStatus.DOWNLOADING,
     val errorMessage: String? = null
 )
+
+@Immutable
+data class DownloadBannerState(
+    val isCompleted: Boolean = false,
+    val title: String = "",
+    val progressPercent: Int = 0,
+    val activeCount: Int = 0,
+    val queuedCount: Int = 0
+)
+
+@Immutable
+data class SearchStat(
+    val termKey: String = "",
+    val displayTerm: String = "",
+    val count: Long = 0L,
+    val lastSearchedAt: Long = 0L
+)
+
+@Immutable
+data class AnimeSearchStat(
+    val animeId: String = "",
+    val searchCount: Long = 0L,
+    val lastSearchedAt: Long = 0L
+)
+
+enum class SearchSortOption {
+    RELEVANCE,
+    NEWEST,
+    TOP_RATED
+}
 
 @Immutable
 data class AppSettings(

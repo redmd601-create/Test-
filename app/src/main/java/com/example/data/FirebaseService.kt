@@ -3,15 +3,18 @@ package com.example.data
 import android.content.Context
 import com.example.config.AppConfig
 import com.example.model.AnimeItem
+import com.example.model.AnimeSearchStat
 import com.example.model.BannerItem
 import com.example.model.BrokenLinkReport
 import com.example.model.Category
 import com.example.model.ContentSanitizer
 import com.example.model.Episode
+import com.example.model.SearchStat
 import com.example.model.Season
 import com.example.model.UserProfile
 import com.example.model.VideoSource
 import com.example.model.WatchHistoryItem
+import com.example.util.SearchEngine
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
@@ -445,6 +448,115 @@ class FirebaseService(context: Context) {
             "createdAt" to System.currentTimeMillis()
         )
         return setNode("reports/${ref.key}", payload)
+    }
+
+    // --- SEARCH STATS (Public read + atomic increment) ---
+
+    fun observeTrendingSearchStats(limit: Int = 10): Flow<List<SearchStat>> = callbackFlow<DataSnapshot?> {
+        val query = db.getReference("searchStats").orderByChild("count").limitToLast(limit)
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                trySend(snapshot)
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                trySend(emptyListSnapshot())
+            }
+        }
+        query.addValueEventListener(listener)
+        awaitClose { query.removeEventListener(listener) }
+    }.map { snapshot ->
+        if (snapshot == null) emptyList()
+        else snapshot.children.mapNotNull { child ->
+            val key = child.key ?: return@mapNotNull null
+            val cnt = (child.child("count").value as? Number)?.toLong() ?: 0L
+            val lastAt = (child.child("lastSearchedAt").value as? Number)?.toLong() ?: 0L
+            val term = child.child("term").getValue(String::class.java).orEmpty()
+                .ifBlank { key.replace('_', ' ') }
+            SearchStat(
+                termKey = key,
+                displayTerm = term,
+                count = cnt,
+                lastSearchedAt = lastAt
+            )
+        }.sortedWith(compareByDescending<SearchStat> { it.count }.thenByDescending { it.lastSearchedAt })
+    }.flowOn(Dispatchers.Default)
+
+    fun observeMostSearchedAnimeStats(limit: Int = 10): Flow<List<AnimeSearchStat>> = callbackFlow<DataSnapshot?> {
+        val query = db.getReference("animeStats").orderByChild("searchCount").limitToLast(limit)
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                trySend(snapshot)
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                trySend(emptyListSnapshot())
+            }
+        }
+        query.addValueEventListener(listener)
+        awaitClose { query.removeEventListener(listener) }
+    }.map { snapshot ->
+        if (snapshot == null) emptyList()
+        else snapshot.children.mapNotNull { child ->
+            val animeId = child.key ?: return@mapNotNull null
+            val cnt = (child.child("searchCount").value as? Number)?.toLong() ?: 0L
+            val lastAt = (child.child("lastSearchedAt").value as? Number)?.toLong() ?: 0L
+            AnimeSearchStat(
+                animeId = animeId,
+                searchCount = cnt,
+                lastSearchedAt = lastAt
+            )
+        }.sortedWith(compareByDescending<AnimeSearchStat> { it.searchCount }.thenByDescending { it.lastSearchedAt })
+    }.flowOn(Dispatchers.Default)
+
+    private fun emptyListSnapshot(): DataSnapshot? = null
+
+    fun incrementSearchStat(rawQuery: String) {
+        val display = ContentSanitizer.sanitizeText(rawQuery)
+        val key = SearchEngine.normalizeStatKey(display)
+        if (key.isBlank()) return
+        val now = System.currentTimeMillis()
+        runCatching {
+            db.getReference("searchStats/$key").runTransaction(object : Transaction.Handler {
+                override fun doTransaction(currentData: MutableData): Transaction.Result {
+                    val existingCount = (currentData.child("count").value as? Number)?.toLong() ?: 0L
+                    val existingTerm = currentData.child("term").value as? String
+                    currentData.child("count").value = existingCount + 1L
+                    currentData.child("lastSearchedAt").value = now
+                    if (existingTerm.isNullOrBlank()) {
+                        currentData.child("term").value = display
+                    }
+                    return Transaction.success(currentData)
+                }
+
+                override fun onComplete(
+                    error: DatabaseError?,
+                    committed: Boolean,
+                    currentData: DataSnapshot?
+                ) = Unit
+            })
+        }
+    }
+
+    fun incrementAnimeSearchCount(animeId: String) {
+        if (animeId.isBlank()) return
+        val now = System.currentTimeMillis()
+        runCatching {
+            db.getReference("animeStats/$animeId").runTransaction(object : Transaction.Handler {
+                override fun doTransaction(currentData: MutableData): Transaction.Result {
+                    val existingCount = (currentData.child("searchCount").value as? Number)?.toLong() ?: 0L
+                    currentData.child("searchCount").value = existingCount + 1L
+                    currentData.child("lastSearchedAt").value = now
+                    return Transaction.success(currentData)
+                }
+
+                override fun onComplete(
+                    error: DatabaseError?,
+                    committed: Boolean,
+                    currentData: DataSnapshot?
+                ) = Unit
+            })
+        }
     }
 
     // --- ADMIN CRUD ---

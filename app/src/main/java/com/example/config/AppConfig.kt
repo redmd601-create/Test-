@@ -4,7 +4,7 @@ object AppConfig {
     const val APP_NAME = "Anime Galaxy Network"
     const val APP_SHORT_NAME = "Anime Galaxy"
     const val APP_TAGLINE = "Watch • Enjoy • Discover"
-    const val APP_VERSION = "1.0.0"
+    const val APP_VERSION = "1.0.2"
 
     /**
      * Replace with your hosted logo image URL if desired.

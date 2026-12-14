@@ -156,7 +156,23 @@ data class AppStrings(
     val appFailedTitle: String,
     val appFailedSubtitle: String,
     val reloadApp: String,
-    val webViewUnavailable: String
+    val webViewUnavailable: String,
+    val trendingSearches: String,
+    val newOnAnimeGalaxy: String,
+    val mostSearched: String,
+    val popularGenres: String,
+    val sortRelevance: String,
+    val sortNewest: String,
+    val sortTopRated: String,
+    val loadMore: String,
+    val resultsLabel: String,
+    val tryPopularSearches: String,
+    val notifPromptMessage: String,
+    val notifAllow: String,
+    val notifNotNow: String,
+    val downloadCompleteStatus: String,
+    val queuedStatus: String,
+    val nextEpisodeNotDownloaded: String
 )
 
 val EnglishStrings = AppStrings(
@@ -312,7 +328,23 @@ val EnglishStrings = AppStrings(
     appFailedTitle = "App failed to load",
     appFailedSubtitle = "Something unexpected stopped this screen from loading cleanly.",
     reloadApp = "Reload",
-    webViewUnavailable = "Embedded player is unavailable on this device's WebView. Open in browser instead."
+    webViewUnavailable = "Embedded player is unavailable on this device's WebView. Open in browser instead.",
+    trendingSearches = "Trending Searches",
+    newOnAnimeGalaxy = "New on Anime Galaxy",
+    mostSearched = "Most Searched",
+    popularGenres = "Popular Genres",
+    sortRelevance = "Relevance",
+    sortNewest = "Newest",
+    sortTopRated = "Top Rated",
+    loadMore = "Load More",
+    resultsLabel = "results",
+    tryPopularSearches = "Try one of these popular titles or genres:",
+    notifPromptMessage = "Allow notifications to see download progress and new episodes",
+    notifAllow = "Allow",
+    notifNotNow = "Not now",
+    downloadCompleteStatus = "Download complete ✔",
+    queuedStatus = "Queued",
+    nextEpisodeNotDownloaded = "Next episode is not downloaded"
 )
 
 val BanglaStrings = AppStrings(
@@ -468,7 +500,23 @@ val BanglaStrings = AppStrings(
     appFailedTitle = "অ্যাপ লোড হতে ব্যর্থ হয়েছে",
     appFailedSubtitle = "অনাকাঙ্ক্ষিত সমস্যার কারণে স্ক্রিনটি লোড করা যায়নি।",
     reloadApp = "পুনরায় লোড করুন",
-    webViewUnavailable = "এই ডিভাইসের WebView-তে এম্বেড প্লেয়ার চলছে না। ব্রাউজারে খুলুন।"
+    webViewUnavailable = "এই ডিভাইসের WebView-তে এম্বেড প্লেয়ার চলছে না। ব্রাউজারে খুলুন।",
+    trendingSearches = "ট্রেন্ডিং সার্চ",
+    newOnAnimeGalaxy = "অ্যানিমে গ্যালাক্সিতে নতুন",
+    mostSearched = "সর্বাধিক খোঁজা হয়েছে",
+    popularGenres = "জনপ্রিয় জেনরা",
+    sortRelevance = "সবচেয়ে প্রাসঙ্গিক",
+    sortNewest = "নতুন",
+    sortTopRated = "সেরা রেটিং",
+    loadMore = "আরও লোড করুন",
+    resultsLabel = "টি ফলাফল",
+    tryPopularSearches = "নিচের জনপ্রিয় নাম বা জেনরা থেকে চেষ্টা করুন:",
+    notifPromptMessage = "ডাউনলোডের অগ্রগতি এবং নতুন পর্বের আপডেট পেতে নোটিফিকেশন চালু করুন",
+    notifAllow = "অনুমতি দিন",
+    notifNotNow = "এখন না",
+    downloadCompleteStatus = "ডাউনলোড সম্পন্ন ✔",
+    queuedStatus = "অপেক্ষমাণ",
+    nextEpisodeNotDownloaded = "পরবর্তী পর্বটি ডাউনলোড করা নেই"
 )
 
 fun stringsFor(language: String): AppStrings =

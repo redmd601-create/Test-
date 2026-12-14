@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AnimeItem
@@ -36,6 +37,8 @@ class PreferencesRepository(private val context: Context) {
         val CACHED_ANIME_JSON = stringPreferencesKey("cached_anime_json")
         val CACHED_CATEGORIES_JSON = stringPreferencesKey("cached_categories_json")
         val CACHED_BANNERS_JSON = stringPreferencesKey("cached_banners_json")
+        val NOTIF_PROMPT_DECISION = stringPreferencesKey("notif_prompt_decision")
+        val NOTIF_PROMPT_DISMISSED_AT = longPreferencesKey("notif_prompt_dismissed_at")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -66,6 +69,19 @@ class PreferencesRepository(private val context: Context) {
     val cachedBannersFlow: Flow<List<BannerItem>> = context.dataStore.data.map { prefs ->
         parseCachedBanners(prefs[Keys.CACHED_BANNERS_JSON])
     }.flowOn(Dispatchers.Default)
+
+    val notifPromptStateFlow: Flow<Pair<String, Long>> = context.dataStore.data.map { prefs ->
+        val decision = prefs[Keys.NOTIF_PROMPT_DECISION] ?: "none"
+        val dismissedAt = prefs[Keys.NOTIF_PROMPT_DISMISSED_AT] ?: 0L
+        decision to dismissedAt
+    }
+
+    suspend fun setNotificationPromptDecision(decision: String, dismissedAtMs: Long = 0L) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NOTIF_PROMPT_DECISION] = decision
+            prefs[Keys.NOTIF_PROMPT_DISMISSED_AT] = dismissedAtMs
+        }
+    }
 
     suspend fun setLanguage(lang: String) {
         context.dataStore.edit { it[Keys.LANGUAGE] = lang }

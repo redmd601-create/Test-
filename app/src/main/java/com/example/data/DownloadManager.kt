@@ -8,15 +8,18 @@ import android.os.StatFs
 import com.example.model.ActiveDownload
 import com.example.model.AnimeItem
 import com.example.model.ContentSanitizer
+import com.example.model.DownloadBannerState
 import com.example.model.DownloadStatus
 import com.example.model.DownloadedEpisode
 import com.example.model.Episode
 import com.example.model.VideoSource
+import com.example.util.DownloadNotificationHelper
 import com.example.util.NetworkRangeChecker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,7 +46,8 @@ data class OfflineFileDiagnostics(
 
 class EpisodeDownloadManager(
     private val context: Context,
-    private val prefsRepo: PreferencesRepository
+    private val prefsRepo: PreferencesRepository,
+    val notificationHelper: DownloadNotificationHelper = DownloadNotificationHelper(context)
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val okHttp = OkHttpClient.Builder()
@@ -56,17 +60,24 @@ class EpisodeDownloadManager(
         File(context.filesDir, "downloads").apply { if (!exists()) mkdirs() }
     }
 
+    private val queueLock = Any()
     private val activeJobs = mutableMapOf<String, Job>()
+    private val queuedEpisodeIds = ArrayDeque<String>()
     private val pausedRequests = mutableMapOf<String, PendingDownloadRequest>()
+    private var completionHideJob: Job? = null
 
     private val _activeDownloads = MutableStateFlow<Map<String, ActiveDownload>>(emptyMap())
     val activeDownloads: StateFlow<Map<String, ActiveDownload>> = _activeDownloads.asStateFlow()
+
+    private val _downloadBannerState = MutableStateFlow<DownloadBannerState?>(null)
+    val downloadBannerState: StateFlow<DownloadBannerState?> = _downloadBannerState.asStateFlow()
 
     data class PendingDownloadRequest(
         val anime: AnimeItem,
         val seasonName: String,
         val episode: Episode,
-        val source: VideoSource
+        val source: VideoSource,
+        val onRequireBrowserFallback: (String) -> Unit = {}
     )
 
     init {
@@ -97,23 +108,25 @@ class EpisodeDownloadManager(
                         partFile.delete()
                         return@forEach
                     }
-                    pausedRequests[epId] = PendingDownloadRequest(
-                        anime = AnimeItem(
-                            id = obj.optString("animeId"),
-                            title = animeTitle,
-                            posterUrl = obj.optString("posterUrl")
-                        ),
-                        seasonName = obj.optString("seasonName", "Season 1"),
-                        episode = Episode(
-                            id = epId,
-                            animeId = obj.optString("animeId"),
-                            seasonId = obj.optString("seasonId"),
-                            title = epTitle,
-                            thumbnailUrl = obj.optString("thumbnailUrl"),
-                            sources = listOf(VideoSource(quality, sourceUrl, "direct"))
-                        ),
-                        source = VideoSource(quality, sourceUrl, "direct")
-                    )
+                    synchronized(queueLock) {
+                        pausedRequests[epId] = PendingDownloadRequest(
+                            anime = AnimeItem(
+                                id = obj.optString("animeId"),
+                                title = animeTitle,
+                                posterUrl = obj.optString("posterUrl")
+                            ),
+                            seasonName = obj.optString("seasonName", "Season 1"),
+                            episode = Episode(
+                                id = epId,
+                                animeId = obj.optString("animeId"),
+                                seasonId = obj.optString("seasonId"),
+                                title = epTitle,
+                                thumbnailUrl = obj.optString("thumbnailUrl"),
+                                sources = listOf(VideoSource(quality, sourceUrl, "direct"))
+                            ),
+                            source = VideoSource(quality, sourceUrl, "direct")
+                        )
+                    }
                     val pct = if (expected > 0L) ((downloaded * 100L) / expected).toInt().coerceIn(0, 99) else 0
                     _activeDownloads.update { map ->
                         map + (epId to ActiveDownload(
@@ -140,8 +153,6 @@ class EpisodeDownloadManager(
         source: VideoSource,
         onRequireBrowserFallback: (String) -> Unit = {}
     ) {
-        if (activeJobs[episode.id]?.isActive == true) return
-
         val lowerUrl = source.url.trim().lowercase()
         if (lowerUrl.contains(".m3u8")) {
             _activeDownloads.update { map ->
@@ -154,17 +165,60 @@ class EpisodeDownloadManager(
                     errorMessage = "Offline download is not available for HLS (.m3u8) streams."
                 ))
             }
+            refreshActiveBannerState()
             return
         }
 
-        val requestData = PendingDownloadRequest(anime, seasonName, episode, source)
-        pausedRequests[episode.id] = requestData
+        val requestData = PendingDownloadRequest(anime, seasonName, episode, source, onRequireBrowserFallback)
+        val shouldStartNow: Boolean
+        synchronized(queueLock) {
+            if (activeJobs[episode.id]?.isActive == true || queuedEpisodeIds.contains(episode.id)) {
+                return
+            }
+            pausedRequests[episode.id] = requestData
+            val runningCount = activeJobs.count { it.value.isActive }
+            if (runningCount >= MAX_CONCURRENT_DOWNLOADS) {
+                queuedEpisodeIds.addLast(episode.id)
+                shouldStartNow = false
+            } else {
+                shouldStartNow = true
+            }
+        }
+
+        if (!shouldStartNow) {
+            val existingBytes = File(downloadsDir, "${episode.id}.part").let { if (it.exists()) it.length() else 0L }
+            _activeDownloads.update { map ->
+                map + (episode.id to ActiveDownload(
+                    episodeId = episode.id,
+                    animeTitle = anime.title,
+                    episodeTitle = episode.title,
+                    quality = source.quality,
+                    progressPercent = 0,
+                    downloadedBytes = existingBytes,
+                    status = DownloadStatus.QUEUED
+                ))
+            }
+            refreshActiveBannerState()
+            return
+        }
+
+        launchDownloadJob(requestData)
+    }
+
+    private fun launchDownloadJob(requestData: PendingDownloadRequest) {
+        val anime = requestData.anime
+        val seasonName = requestData.seasonName
+        val episode = requestData.episode
+        val source = requestData.source
+        val onRequireBrowserFallback = requestData.onRequireBrowserFallback
+        val lowerUrl = source.url.trim().lowercase()
 
         val job = scope.launch {
             val tempFile = File(downloadsDir, "${episode.id}.part")
             val metaFile = File(downloadsDir, "${episode.id}.meta")
             val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
 
+            completionHideJob?.cancel()
             _activeDownloads.update { map ->
                 map + (episode.id to ActiveDownload(
                     episodeId = episode.id,
@@ -176,9 +230,16 @@ class EpisodeDownloadManager(
                     status = DownloadStatus.DOWNLOADING
                 ))
             }
+            refreshActiveBannerState()
+            notificationHelper.showDownloading(
+                episodeId = episode.id,
+                animeTitle = anime.title,
+                episodeTitle = episode.title,
+                percent = 0,
+                forceImmediate = true
+            )
 
             try {
-                // Check available storage before starting (minimum 32 MB free)
                 val freeBytes = StatFs(downloadsDir.absolutePath).availableBytes
                 if (freeBytes < 32L * 1024L * 1024L) {
                     throw IllegalStateException("Not enough storage space. Free up space and retry.")
@@ -201,7 +262,7 @@ class EpisodeDownloadManager(
 
                     if (contentType.contains("mpegurl") || contentType.contains("x-mpegurl")) {
                         cleanupPartial(episode.id)
-                        pausedRequests.remove(episode.id)
+                        synchronized(queueLock) { pausedRequests.remove(episode.id) }
                         throw IllegalStateException("Offline download is not available for this link type")
                     }
 
@@ -215,7 +276,7 @@ class EpisodeDownloadManager(
 
                     if (!isAcceptableMime || contentType.contains("text/html") || contentType.contains("application/json")) {
                         cleanupPartial(episode.id)
-                        pausedRequests.remove(episode.id)
+                        synchronized(queueLock) { pausedRequests.remove(episode.id) }
                         if (contentType.contains("text/html")) {
                             onRequireBrowserFallback(source.url)
                         }
@@ -242,7 +303,6 @@ class EpisodeDownloadManager(
                         tempFile.delete()
                     }
 
-                    // Persist metadata so mid-download kill can show Resume/Retry on restart
                     saveMeta(metaFile, anime, seasonName, episode, source, totalBytes.coerceAtLeast(0L), mimeType)
 
                     var downloaded = if (isResumed) existingBytes else 0L
@@ -256,7 +316,7 @@ class EpisodeDownloadManager(
                                 output.write(buffer, 0, read)
                                 downloaded += read
                                 val now = System.currentTimeMillis()
-                                if (now - lastUiUpdate > 250L) {
+                                if (now - lastUiUpdate > 300L) {
                                     lastUiUpdate = now
                                     val pct = if (totalBytes > 0L) {
                                         ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
@@ -275,12 +335,18 @@ class EpisodeDownloadManager(
                                             status = DownloadStatus.DOWNLOADING
                                         ))
                                     }
+                                    refreshActiveBannerState()
+                                    notificationHelper.showDownloading(
+                                        episodeId = episode.id,
+                                        animeTitle = anime.title,
+                                        episodeTitle = episode.title,
+                                        percent = pct
+                                    )
                                 }
                             }
                         }
                     }
 
-                    // Strict post-download verification: byte size + minimum size (>100 KB) + media header check
                     val actualSize = tempFile.length()
                     val sizeMatches = totalBytes <= 0L || actualSize == totalBytes
                     val minValidSize = actualSize >= MIN_VALID_VIDEO_BYTES
@@ -291,7 +357,6 @@ class EpisodeDownloadManager(
                         throw IllegalStateException("Download failed, retry")
                     }
 
-                    // Remove any older extension files for this episodeId
                     downloadsDir.listFiles { f ->
                         f.name.startsWith("${episode.id}.") && f.name != outFile.name && f.name != metaFile.name && f.name != tempFile.name
                     }?.forEach { it.delete() }
@@ -322,10 +387,19 @@ class EpisodeDownloadManager(
                             downloadedAt = System.currentTimeMillis()
                         )
                     )
-                    pausedRequests.remove(episode.id)
+                    synchronized(queueLock) {
+                        pausedRequests.remove(episode.id)
+                        activeJobs.remove(episode.id)
+                    }
                     _activeDownloads.update { it - episode.id }
+                    notificationHelper.showCompleted(episode.id, anime.title, episode.title)
+                    showCompletionBanner("${anime.title} • ${episode.title}")
+                    startNextQueuedIfAvailable()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
+                synchronized(queueLock) { activeJobs.remove(episode.id) }
+                refreshActiveBannerState()
+                startNextQueuedIfAvailable()
                 throw e
             } catch (e: IOException) {
                 val msg = if (e.message?.contains("ENOSPC", ignoreCase = true) == true) {
@@ -333,6 +407,7 @@ class EpisodeDownloadManager(
                 } else {
                     e.localizedMessage ?: "Download failed, retry"
                 }
+                synchronized(queueLock) { activeJobs.remove(episode.id) }
                 _activeDownloads.update { map ->
                     val existing = map[episode.id]
                     if (existing != null) {
@@ -342,7 +417,11 @@ class EpisodeDownloadManager(
                         ))
                     } else map
                 }
+                notificationHelper.showFailed(episode.id, anime.title, episode.title)
+                refreshActiveBannerState()
+                startNextQueuedIfAvailable()
             } catch (e: Exception) {
+                synchronized(queueLock) { activeJobs.remove(episode.id) }
                 _activeDownloads.update { map ->
                     val existing = map[episode.id]
                     if (existing != null) {
@@ -352,22 +431,106 @@ class EpisodeDownloadManager(
                         ))
                     } else map
                 }
+                notificationHelper.showFailed(episode.id, anime.title, episode.title)
+                refreshActiveBannerState()
+                startNextQueuedIfAvailable()
             }
         }
-        activeJobs[episode.id] = job
+        synchronized(queueLock) {
+            activeJobs[episode.id] = job
+        }
+    }
+
+    private fun startNextQueuedIfAvailable() {
+        val nextReq: PendingDownloadRequest? = synchronized(queueLock) {
+            val runningCount = activeJobs.count { it.value.isActive }
+            if (runningCount >= MAX_CONCURRENT_DOWNLOADS || queuedEpisodeIds.isEmpty()) {
+                null
+            } else {
+                var found: PendingDownloadRequest? = null
+                while (queuedEpisodeIds.isNotEmpty() && found == null) {
+                    val nextId = queuedEpisodeIds.removeFirst()
+                    found = pausedRequests[nextId]
+                }
+                found
+            }
+        }
+        if (nextReq != null) {
+            launchDownloadJob(nextReq)
+        }
+    }
+
+    private fun refreshActiveBannerState() {
+        val map = _activeDownloads.value
+        val activeList = map.values.filter { it.status == DownloadStatus.DOWNLOADING }
+        val queuedCount = map.values.count { it.status == DownloadStatus.QUEUED }
+        if (activeList.isNotEmpty()) {
+            completionHideJob?.cancel()
+            val primary = activeList.first()
+            _downloadBannerState.value = DownloadBannerState(
+                isCompleted = false,
+                title = "${primary.animeTitle} • ${primary.episodeTitle}",
+                progressPercent = primary.progressPercent,
+                activeCount = activeList.size,
+                queuedCount = queuedCount
+            )
+        } else if (queuedCount > 0) {
+            completionHideJob?.cancel()
+            val firstQueued = map.values.first { it.status == DownloadStatus.QUEUED }
+            _downloadBannerState.value = DownloadBannerState(
+                isCompleted = false,
+                title = "${firstQueued.animeTitle} • ${firstQueued.episodeTitle}",
+                progressPercent = 0,
+                activeCount = 0,
+                queuedCount = queuedCount
+            )
+        } else if (_downloadBannerState.value?.isCompleted != true) {
+            _downloadBannerState.value = null
+        }
+    }
+
+    private fun showCompletionBanner(title: String) {
+        val stillActive = _activeDownloads.value.values.any {
+            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+        }
+        if (stillActive) {
+            refreshActiveBannerState()
+            return
+        }
+        _downloadBannerState.value = DownloadBannerState(
+            isCompleted = true,
+            title = title,
+            progressPercent = 100
+        )
+        completionHideJob?.cancel()
+        completionHideJob = scope.launch {
+            delay(3000L)
+            val hasRunning = _activeDownloads.value.values.any {
+                it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+            }
+            if (!hasRunning && _downloadBannerState.value?.isCompleted == true) {
+                _downloadBannerState.value = null
+            }
+        }
     }
 
     fun pauseDownload(episodeId: String) {
-        activeJobs[episodeId]?.cancel()
-        activeJobs.remove(episodeId)
+        synchronized(queueLock) {
+            queuedEpisodeIds.remove(episodeId)
+            activeJobs[episodeId]?.cancel()
+            activeJobs.remove(episodeId)
+        }
+        notificationHelper.cancelNotification(episodeId)
         _activeDownloads.update { map ->
             val current = map[episodeId] ?: return@update map
             map + (episodeId to current.copy(status = DownloadStatus.PAUSED))
         }
+        refreshActiveBannerState()
+        startNextQueuedIfAvailable()
     }
 
     fun resumeDownload(episodeId: String, onRequireBrowserFallback: (String) -> Unit = {}) {
-        val pending = pausedRequests[episodeId] ?: return
+        val pending = synchronized(queueLock) { pausedRequests[episodeId] } ?: return
         startDownload(
             anime = pending.anime,
             seasonName = pending.seasonName,
@@ -378,16 +541,23 @@ class EpisodeDownloadManager(
     }
 
     fun cancelDownload(episodeId: String) {
-        activeJobs[episodeId]?.cancel()
-        activeJobs.remove(episodeId)
-        pausedRequests.remove(episodeId)
+        synchronized(queueLock) {
+            queuedEpisodeIds.remove(episodeId)
+            activeJobs[episodeId]?.cancel()
+            activeJobs.remove(episodeId)
+            pausedRequests.remove(episodeId)
+        }
+        notificationHelper.cancelNotification(episodeId)
         cleanupPartial(episodeId)
         _activeDownloads.update { it - episodeId }
+        refreshActiveBannerState()
+        startNextQueuedIfAvailable()
     }
 
     suspend fun deleteDownloaded(episode: DownloadedEpisode) {
         runCatching { File(episode.filePath).delete() }
         cleanupPartial(episode.episodeId)
+        notificationHelper.cancelNotification(episode.episodeId)
         prefsRepo.removeDownloadedEpisode(episode.episodeId)
     }
 
@@ -396,6 +566,7 @@ class EpisodeDownloadManager(
             runCatching { File(filePath).delete() }
         }
         cleanupPartial(episodeId)
+        notificationHelper.cancelNotification(episodeId)
         prefsRepo.removeDownloadedEpisode(episodeId)
     }
 
@@ -510,5 +681,6 @@ class EpisodeDownloadManager(
 
     companion object {
         const val MIN_VALID_VIDEO_BYTES = 100L * 1024L // 100 KB
+        const val MAX_CONCURRENT_DOWNLOADS = 2
     }
 }

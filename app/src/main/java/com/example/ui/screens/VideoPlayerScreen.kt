@@ -20,6 +20,7 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -113,12 +114,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -226,7 +230,10 @@ fun VideoPlayerScreen(
     onShowToast: (String) -> Unit,
     onSaveProgress: (episode: Episode, progressSec: Long, durationSec: Long) -> Unit,
     onAutoDownloadNext: (nextEpisode: Episode?) -> Unit,
-    onReportBrokenLink: (sourceUrl: String, reason: String) -> Unit
+    onReportBrokenLink: (sourceUrl: String, reason: String) -> Unit,
+    onProbeReachability: (String) -> Unit = {},
+    onExitOfflineToDownloads: (String) -> Unit = {},
+    onGoToDownloads: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -275,11 +282,25 @@ fun VideoPlayerScreen(
     val nextEpisode = if (currentIndex in 0 until playingSeasonEpisodes.lastIndex) playingSeasonEpisodes[currentIndex + 1] else null
 
     val historyByEpisode = remember(watchHistory) { watchHistory.associateBy { it.episodeId } }
+    val verifiedDownloadedIds = remember(downloadedEpisodes) {
+        resolveVerifiedDownloadedIds(downloadedEpisodes)
+    }
     val downloadedEntry = remember(downloadedEpisodes, episode.id) {
         downloadedEpisodes.firstOrNull { it.episodeId == episode.id }
     }
     val currentActiveDownload = activeDownloads[episode.id]
     val activeSeasonName = sortedSeasons.firstOrNull { it.id == episode.seasonId }?.name ?: "Season 1"
+    val canGoPrev = prevEpisode != null && canSelectEpisodeForPlayback(
+        episodeId = prevEpisode.id,
+        isOnline = networkStatus.isOnline,
+        verifiedDownloadedIds = verifiedDownloadedIds
+    )
+    val isNextDownloaded = nextEpisode != null && verifiedDownloadedIds.contains(nextEpisode.id)
+    val canGoNext = nextEpisode != null && canSelectEpisodeForPlayback(
+        episodeId = nextEpisode.id,
+        isOnline = networkStatus.isOnline,
+        verifiedDownloadedIds = verifiedDownloadedIds
+    )
 
     // Resolve offline local file first; verify integrity with MediaMetadataRetriever before using
     val offlineFileDiag = remember(downloadedEntry?.filePath, bypassOfflineForEpisode) {
@@ -437,7 +458,10 @@ fun VideoPlayerScreen(
                         initialAutoPlay = overrideAutoPlay,
                         recreateAttempt = recreateRetryAttempt,
                         hasPrev = prevEpisode != null,
+                        canGoPrev = canGoPrev,
                         hasNext = nextEpisode != null,
+                        canGoNext = canGoNext,
+                        isNextDownloaded = isNextDownloaded,
                         nextEpisodeTitle = nextEpisode?.title,
                         nextEpisodeUrl = nextEpisode?.sources?.firstOrNull()?.url,
                         isFullscreen = isFullscreen,
@@ -461,17 +485,21 @@ fun VideoPlayerScreen(
                             playerRecreateNonce += 1
                         },
                         onPrevEpisode = {
-                            prevEpisode?.let { prev ->
+                            if (prevEpisode != null && canGoPrev) {
                                 overrideResumeMs = -1L
                                 overrideAutoPlay = true
-                                onSelectEpisode(prev)
+                                onSelectEpisode(prevEpisode)
+                            } else if (prevEpisode != null && !networkStatus.isOnline) {
+                                onShowToast(strings.nextEpisodeNotDownloaded)
                             }
                         },
                         onNextEpisode = {
-                            nextEpisode?.let { nxt ->
+                            if (nextEpisode != null && canGoNext) {
                                 overrideResumeMs = -1L
                                 overrideAutoPlay = true
-                                onSelectEpisode(nxt)
+                                onSelectEpisode(nextEpisode)
+                            } else if (nextEpisode != null && !networkStatus.isOnline) {
+                                onShowToast(strings.nextEpisodeNotDownloaded)
                             }
                         },
                         onToggleFullscreen = { isFullscreen = !isFullscreen },
@@ -500,6 +528,9 @@ fun VideoPlayerScreen(
                             }
                         },
                         onInspectOfflineFile = onInspectOfflineFile,
+                        onProbeReachability = onProbeReachability,
+                        onExitOfflineToDownloads = onExitOfflineToDownloads,
+                        onGoToDownloads = onGoToDownloads,
                         onShowToast = onShowToast
                     )
                 }
@@ -629,9 +660,16 @@ fun VideoPlayerScreen(
                                 items(displayedSeasonEpisodes, key = { it.id }, contentType = { "ep_chip" }) { ep ->
                                     val isCurrent = ep.id == episode.id
                                     val isWatched = (historyByEpisode[ep.id]?.progressSec ?: 0L) > 5L
+                                    val isEpDownloaded = verifiedDownloadedIds.contains(ep.id)
+                                    val isOfflineLocked = !canSelectEpisodeForPlayback(
+                                        episodeId = ep.id,
+                                        isOnline = networkStatus.isOnline,
+                                        verifiedDownloadedIds = verifiedDownloadedIds
+                                    )
                                     Box(
                                         modifier = Modifier
-                                            .size(width = 50.dp, height = 42.dp)
+                                            .size(width = 54.dp, height = 42.dp)
+                                            .graphicsLayer { alpha = if (isOfflineLocked) 0.45f else 1f }
                                             .clip(EpisodeChipShape)
                                             .then(
                                                 if (isCurrent) {
@@ -646,23 +684,42 @@ fun VideoPlayerScreen(
                                                 shape = EpisodeChipShape
                                             )
                                             .clickable {
-                                                overrideResumeMs = -1L
-                                                overrideAutoPlay = true
-                                                onSelectEpisode(ep)
+                                                if (isOfflineLocked) {
+                                                    onShowToast(strings.nextEpisodeNotDownloaded)
+                                                } else {
+                                                    overrideResumeMs = -1L
+                                                    overrideAutoPlay = true
+                                                    onSelectEpisode(ep)
+                                                }
                                             }
                                             .testTag("watch_ep_btn_${ep.order}"),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = ep.order.toString(),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = when {
-                                                isCurrent -> StarlightWhite
-                                                isWatched -> LavenderMuted.copy(alpha = 0.6f)
-                                                else -> StarlightWhite
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = ep.order.toString(),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = when {
+                                                    isCurrent -> StarlightWhite
+                                                    isWatched -> LavenderMuted.copy(alpha = 0.6f)
+                                                    else -> StarlightWhite
+                                                }
+                                            )
+                                            if (isOfflineLocked) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Lock,
+                                                    contentDescription = strings.nextEpisodeNotDownloaded,
+                                                    tint = LavenderMuted,
+                                                    modifier = Modifier
+                                                        .size(11.dp)
+                                                        .testTag("watch_ep_locked_${ep.order}")
+                                                )
                                             }
-                                        )
+                                        }
                                     }
                                 }
                             }
@@ -914,7 +971,10 @@ private fun StableExoPlayerBox(
     initialAutoPlay: Boolean,
     recreateAttempt: Int,
     hasPrev: Boolean,
+    canGoPrev: Boolean,
     hasNext: Boolean,
+    canGoNext: Boolean,
+    isNextDownloaded: Boolean,
     nextEpisodeTitle: String?,
     nextEpisodeUrl: String?,
     isFullscreen: Boolean,
@@ -937,6 +997,9 @@ private fun StableExoPlayerBox(
     onSwitchToEmbed: () -> Unit,
     onDamagedLocalFile: (DownloadedEpisode) -> Unit,
     onInspectOfflineFile: (DownloadedEpisode?) -> OfflineFileDiagnostics,
+    onProbeReachability: (String) -> Unit,
+    onExitOfflineToDownloads: (String) -> Unit,
+    onGoToDownloads: () -> Unit,
     onShowToast: (String) -> Unit
 ) {
     val episodeId = episode.id
@@ -1008,7 +1071,13 @@ private fun StableExoPlayerBox(
     var showQualityMenu by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
 
-    var doubleTapFeedback by remember { mutableStateOf<String?>(null) }
+    var doubleTapSide by remember { mutableIntStateOf(0) }
+    var doubleTapAccumSec by remember { mutableIntStateOf(0) }
+    var doubleTapNonce by remember { mutableIntStateOf(0) }
+    var isDoubleTapSeeking by remember { mutableStateOf(false) }
+    var pendingSeekTargetMs by remember { mutableLongStateOf(-1L) }
+    var prevOnlineState by remember { mutableStateOf(isNetworkOnline) }
+    var bufferingStallSeconds by remember { mutableIntStateOf(0) }
     var gestureHudLabel by remember { mutableStateOf<String?>(null) }
     var autoPlayCountdown by remember { mutableIntStateOf(-1) }
     var showLowQualityHint by remember { mutableStateOf(false) }
@@ -1020,14 +1089,25 @@ private fun StableExoPlayerBox(
 
     val latestEpisode by rememberUpdatedState(episode)
     val latestHasNext by rememberUpdatedState(hasNext)
+    val latestCanGoNext by rememberUpdatedState(canGoNext)
+    val latestIsNextDownloaded by rememberUpdatedState(isNextDownloaded)
+    val latestIsNetworkOnline by rememberUpdatedState(isNetworkOnline)
     val latestIsOfflineFile by rememberUpdatedState(isOfflineFile)
     val latestDownloadedEntry by rememberUpdatedState(downloadedEntry)
     val latestStrings by rememberUpdatedState(strings)
     val latestOnDamagedLocalFile by rememberUpdatedState(onDamagedLocalFile)
     val latestOnSaveProgress by rememberUpdatedState(onSaveProgress)
     val latestLinkCheckResult by rememberUpdatedState(linkCheckResult)
+    val latestOnProbeReachability by rememberUpdatedState(onProbeReachability)
+    val latestOnExitOfflineToDownloads by rememberUpdatedState(onExitOfflineToDownloads)
+    val latestIsLocked by rememberUpdatedState(isLocked)
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestIsSpinning by rememberUpdatedState(
+        (playerState == PlayerUiState.LOADING || playerState == PlayerUiState.BUFFERING) && errorMessage == null
+    )
 
     val effectiveSeekable = isMediaSeekable && (isOfflineFile || (linkCheckResult?.isSeekable ?: true))
+    val latestEffectiveSeekable by rememberUpdatedState(effectiveSeekable)
     val isSpinning = (playerState == PlayerUiState.LOADING || playerState == PlayerUiState.BUFFERING) && errorMessage == null
     val revealVideoLayer = shouldRevealVideoSurface(
         firstFrameRendered = firstFrameRendered,
@@ -1051,13 +1131,20 @@ private fun StableExoPlayerBox(
         if (wasPlaying) exoPlayer.play()
     }
 
-    fun skipByDelta(deltaMs: Long) {
-        if (durationMs <= 0L || !effectiveSeekable) {
-            onShowToast(strings.seekDisabledToast)
+    fun skipByDelta(deltaMs: Long, isFromDoubleTap: Boolean = false) {
+        val dur = latestDurationMs
+        if (dur <= 0L || !latestEffectiveSeekable) {
+            onShowToast(latestStrings.seekDisabledToast)
             return
         }
-        val basePos = exoPlayer.currentPosition.coerceAtLeast(0L)
-        performSeek(basePos + deltaMs)
+        val basePos = if (isFromDoubleTap && isDoubleTapSeeking && pendingSeekTargetMs >= 0L) {
+            pendingSeekTargetMs
+        } else {
+            exoPlayer.currentPosition.coerceAtLeast(0L)
+        }
+        val target = clampSeekTargetMs(basePos + deltaMs, dur, edgeGuardMs = 250L)
+        pendingSeekTargetMs = target
+        performSeek(target)
     }
 
     fun handlePlayPauseClick() {
@@ -1350,7 +1437,17 @@ private fun StableExoPlayerBox(
                         isSeeking = false
                         playerState = PlayerUiState.PAUSED
                         pushDebugEvent("state(ENDED)")
-                        if (latestHasNext) autoPlayCountdown = 3
+                        when (resolveNextEpisodeAction(
+                            hasNextEpisode = latestHasNext,
+                            isOnline = latestIsNetworkOnline,
+                            isNextDownloaded = latestIsNextDownloaded
+                        )) {
+                            NextEpisodeAction.PLAY_NEXT -> autoPlayCountdown = 3
+                            NextEpisodeAction.OFFLINE_EXIT_TO_DOWNLOADS -> {
+                                latestOnExitOfflineToDownloads(latestStrings.nextEpisodeNotDownloaded)
+                            }
+                            NextEpisodeAction.NONE -> Unit
+                        }
                     }
                 }
             }
@@ -1366,6 +1463,17 @@ private fun StableExoPlayerBox(
                     errorMessage = latestStrings.downloadDamaged
                     playerState = PlayerUiState.ERROR
                     latestOnDamagedLocalFile(dlEntry)
+                    return
+                }
+
+                if (!latestIsOfflineFile) {
+                    latestOnProbeReachability(mediaUrl)
+                }
+
+                if (!latestIsOfflineFile && !latestIsNetworkOnline) {
+                    // Stay ready to resume cleanly from lastKnownPositionMs once internet returns
+                    lastKnownPositionMs = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
+                    playerState = PlayerUiState.BUFFERING
                     return
                 }
 
@@ -1434,8 +1542,34 @@ private fun StableExoPlayerBox(
                 lastSaveTick = now
                 if (pos >= 1000L) latestOnSaveProgress(latestEpisode, pos / 1000L, (dur / 1000L).coerceAtLeast(0L))
             }
+            if (!isOfflineFile && exoPlayer.playbackState == Player.STATE_BUFFERING && !isDoubleTapSeeking) {
+                bufferingStallSeconds += 1
+                if (bufferingStallSeconds == 4) {
+                    latestOnProbeReachability(mediaUrl)
+                }
+            } else {
+                bufferingStallSeconds = 0
+            }
             delay(1000L)
         }
+    }
+
+    // Auto-resume streaming from lastKnownPositionMs if connection returns after dropping mid-stream
+    LaunchedEffect(isNetworkOnline, isOfflineFile, episodeToken) {
+        if (!prevOnlineState && isNetworkOnline && !isOfflineFile) {
+            val resumeAt = lastKnownPositionMs.coerceAtLeast(exoPlayer.currentPosition)
+            errorCodeName = null
+            errorMessage = null
+            retryCount = 0
+            appliedInitialResume = true
+            exoPlayer.prepare()
+            if (resumeAt > 1000L) {
+                exoPlayer.seekTo(resumeAt)
+            }
+            exoPlayer.playWhenReady = autoplayWhenReady
+            if (autoplayWhenReady) exoPlayer.play()
+        }
+        prevOnlineState = isNetworkOnline
     }
 
     val lowerQualitySource = remember(sources, selectedSource) {
@@ -1450,8 +1584,8 @@ private fun StableExoPlayerBox(
         }
     }
 
-    LaunchedEffect(isSpinning) {
-        if (isSpinning) {
+    LaunchedEffect(isSpinning, isDoubleTapSeeking) {
+        if (isSpinning && !isDoubleTapSeeking) {
             controlsVisible = true
         }
     }
@@ -1462,7 +1596,12 @@ private fun StableExoPlayerBox(
         }
     }
 
-    LaunchedEffect(autoPlayCountdown) {
+    LaunchedEffect(autoPlayCountdown, canGoNext, isNetworkOnline, isNextDownloaded) {
+        if (autoPlayCountdown >= 0 && hasNext && !isNetworkOnline && !isNextDownloaded) {
+            autoPlayCountdown = -1
+            onExitOfflineToDownloads(strings.nextEpisodeNotDownloaded)
+            return@LaunchedEffect
+        }
         if (autoPlayCountdown > 0) {
             delay(1000L)
             autoPlayCountdown -= 1
@@ -1472,10 +1611,14 @@ private fun StableExoPlayerBox(
         }
     }
 
-    LaunchedEffect(doubleTapFeedback) {
-        if (doubleTapFeedback != null) {
-            delay(700L)
-            doubleTapFeedback = null
+    LaunchedEffect(doubleTapNonce) {
+        if (doubleTapNonce > 0) {
+            delay(750L)
+            doubleTapSide = 0
+            doubleTapAccumSec = 0
+            pendingSeekTargetMs = -1L
+            delay(250L)
+            isDoubleTapSeeking = false
         }
     }
 
@@ -1486,10 +1629,11 @@ private fun StableExoPlayerBox(
         }
     }
 
-    val effectiveControlsVisible = shouldShowControlsDuringPlayback(
+    val effectiveControlsVisible = computeEffectiveControlsVisibleForSeek(
         controlsVisible = controlsVisible,
         isPlaying = isPlaying,
-        isLoadingOrBuffering = isSpinning,
+        isSpinning = isSpinning,
+        isDoubleTapSeeking = isDoubleTapSeeking,
         isLocked = isLocked
     )
 
@@ -1535,23 +1679,30 @@ private fun StableExoPlayerBox(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(isLocked, isFullscreen, durationMs, effectiveSeekable, isSpinning) {
+                    .pointerInput(episodeToken) {
                         detectTapGestures(
                             onTap = {
-                                if (!isSpinning || isLocked) {
-                                    controlsVisible = !controlsVisible
-                                } else {
-                                    controlsVisible = true
-                                }
+                                controlsVisible = !controlsVisible
                             },
                             onDoubleTap = { offset ->
-                                if (isLocked) return@detectTapGestures
+                                if (latestIsLocked) return@detectTapGestures
                                 val isRight = offset.x > size.width / 2f
-                                val deltaMs = if (isRight) 10_000L else -10_000L
-                                skipByDelta(deltaMs)
-                                if (durationMs > 0L && effectiveSeekable) {
-                                    doubleTapFeedback = if (isRight) "+10s ⏩" else "⏪ -10s"
+                                val newSide = if (isRight) 1 else -1
+                                val stepSec = if (isRight) 10 else -10
+                                if (latestDurationMs <= 0L || !latestEffectiveSeekable) {
+                                    onShowToast(latestStrings.seekDisabledToast)
+                                    return@detectTapGestures
                                 }
+                                doubleTapAccumSec = accumulateDoubleTapSeconds(
+                                    currentSide = doubleTapSide,
+                                    newSide = newSide,
+                                    currentAccumSec = if (doubleTapNonce > 0) doubleTapAccumSec else 0,
+                                    stepSec = stepSec
+                                )
+                                doubleTapSide = newSide
+                                isDoubleTapSeeking = true
+                                doubleTapNonce += 1
+                                skipByDelta(stepSec * 1000L, isFromDoubleTap = true)
                             }
                         )
                     }
@@ -1582,6 +1733,43 @@ private fun StableExoPlayerBox(
             )
         }
 
+        // Mid-stream connection drop non-blocking banner (keeps buffered segment playing)
+        if (!isNetworkOnline && !isOfflineFile && !isInPipMode) {
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = MidnightBg.copy(alpha = 0.90f),
+                border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+                    .testTag("player_offline_midstream_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = strings.offlineBannerTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StarlightWhite,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = strings.openDownloads,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SakuraPink,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onGoToDownloads)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("player_offline_go_downloads")
+                    )
+                }
+            }
+        }
+
         if (showLowQualityHint && lowerQualitySource != null && !isInPipMode) {
             Surface(
                 shape = RoundedCornerShape(99.dp),
@@ -1607,19 +1795,56 @@ private fun StableExoPlayerBox(
             }
         }
 
-        doubleTapFeedback?.let { label ->
+        val doubleTapIndicatorAlpha by animateFloatAsState(
+            targetValue = if (doubleTapSide != 0 && doubleTapAccumSec != 0) 1f else 0f,
+            animationSpec = tween(160),
+            label = "double_tap_seek_alpha"
+        )
+        if (doubleTapIndicatorAlpha > 0.01f && doubleTapSide != 0 && doubleTapAccumSec != 0) {
+            val isRight = doubleTapSide > 0
+            val indicatorText = if (doubleTapAccumSec > 0) "+${doubleTapAccumSec}s" else "${doubleTapAccumSec}s"
             Surface(
                 shape = RoundedCornerShape(99.dp),
-                color = MidnightBg.copy(alpha = 0.82f),
-                border = BorderStroke(1.dp, NeonPurple),
-                modifier = Modifier.align(Alignment.Center)
+                color = MidnightBg.copy(alpha = 0.80f),
+                border = BorderStroke(1.dp, NeonPurple.copy(alpha = 0.75f)),
+                modifier = Modifier
+                    .align(if (isRight) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 28.dp)
+                    .graphicsLayer {
+                        alpha = doubleTapIndicatorAlpha
+                        scaleX = 0.92f + (0.08f * doubleTapIndicatorAlpha)
+                        scaleY = 0.92f + (0.08f * doubleTapIndicatorAlpha)
+                    }
+                    .testTag("double_tap_seek_indicator")
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = StarlightWhite,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (!isRight) {
+                        Icon(
+                            Icons.Filled.Replay10,
+                            contentDescription = null,
+                            tint = SakuraPink,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text(
+                        text = indicatorText,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = StarlightWhite
+                    )
+                    if (isRight) {
+                        Icon(
+                            Icons.Filled.Forward10,
+                            contentDescription = null,
+                            tint = SakuraPink,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -1720,8 +1945,8 @@ private fun StableExoPlayerBox(
             }
         }
 
-        // Auto-play next episode countdown
-        if (autoPlayCountdown > 0 && hasNext && !isInPipMode) {
+        // Auto-play next episode countdown (only if online or next episode is downloaded)
+        if (autoPlayCountdown > 0 && canGoNext && !isInPipMode) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = GalaxySurface.copy(alpha = 0.94f),
@@ -1875,17 +2100,27 @@ private fun StableExoPlayerBox(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (isFullscreen) {
-                                IconButton(onClick = onPrevEpisode, enabled = hasPrev) {
-                                    Icon(
-                                        Icons.Filled.SkipPrevious,
-                                        contentDescription = strings.prevEpisode,
-                                        tint = if (hasPrev) StarlightWhite else LavenderMuted.copy(alpha = 0.35f),
-                                        modifier = Modifier.size(iconSize)
-                                    )
+                                Box(
+                                    modifier = Modifier.clickable(enabled = hasPrev && !canGoPrev && !isNetworkOnline) {
+                                        onShowToast(strings.nextEpisodeNotDownloaded)
+                                    }
+                                ) {
+                                    IconButton(
+                                        onClick = onPrevEpisode,
+                                        enabled = canGoPrev,
+                                        modifier = Modifier.testTag("player_prev_episode")
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.SkipPrevious,
+                                            contentDescription = strings.prevEpisode,
+                                            tint = if (canGoPrev) StarlightWhite else LavenderMuted.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(iconSize)
+                                        )
+                                    }
                                 }
                             }
                             IconButton(
-                                onClick = { skipByDelta(-10_000L) },
+                                onClick = { skipByDelta(-10_000L, isFromDoubleTap = false) },
                                 modifier = Modifier.testTag("player_replay_10")
                             ) {
                                 Icon(Icons.Filled.Replay10, contentDescription = "-10s", tint = StarlightWhite, modifier = Modifier.size(iconSize))
@@ -1922,19 +2157,29 @@ private fun StableExoPlayerBox(
                                 }
                             }
                             IconButton(
-                                onClick = { skipByDelta(10_000L) },
+                                onClick = { skipByDelta(10_000L, isFromDoubleTap = false) },
                                 modifier = Modifier.testTag("player_forward_10")
                             ) {
                                 Icon(Icons.Filled.Forward10, contentDescription = "+10s", tint = StarlightWhite, modifier = Modifier.size(iconSize))
                             }
                             if (isFullscreen) {
-                                IconButton(onClick = onNextEpisode, enabled = hasNext) {
-                                    Icon(
-                                        Icons.Filled.SkipNext,
-                                        contentDescription = strings.nextEpisode,
-                                        tint = if (hasNext) StarlightWhite else LavenderMuted.copy(alpha = 0.35f),
-                                        modifier = Modifier.size(iconSize)
-                                    )
+                                Box(
+                                    modifier = Modifier.clickable(enabled = hasNext && !canGoNext && !isNetworkOnline) {
+                                        onShowToast(strings.nextEpisodeNotDownloaded)
+                                    }
+                                ) {
+                                    IconButton(
+                                        onClick = onNextEpisode,
+                                        enabled = canGoNext,
+                                        modifier = Modifier.testTag("player_next_episode")
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.SkipNext,
+                                            contentDescription = strings.nextEpisode,
+                                            tint = if (canGoNext) StarlightWhite else LavenderMuted.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(iconSize)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2460,6 +2705,55 @@ internal fun findLowerQualitySource(sources: List<VideoSource>, current: VideoSo
         .filter { it != current && (rank[it.quality] ?: 0) < curRank }
         .maxByOrNull { rank[it.quality] ?: 0 }
 }
+
+internal enum class NextEpisodeAction {
+    PLAY_NEXT, OFFLINE_EXIT_TO_DOWNLOADS, NONE
+}
+
+internal fun resolveVerifiedDownloadedIds(
+    downloadedEpisodes: List<DownloadedEpisode>,
+    fileExists: (String) -> Boolean = { path -> path.isNotBlank() && File(path).exists() }
+): Set<String> = downloadedEpisodes
+    .asSequence()
+    .filter { it.verified && fileExists(it.filePath) }
+    .map { it.episodeId }
+    .toSet()
+
+internal fun canSelectEpisodeForPlayback(
+    episodeId: String,
+    isOnline: Boolean,
+    verifiedDownloadedIds: Set<String>
+): Boolean = isOnline || verifiedDownloadedIds.contains(episodeId)
+
+internal fun resolveNextEpisodeAction(
+    hasNextEpisode: Boolean,
+    isOnline: Boolean,
+    isNextDownloaded: Boolean
+): NextEpisodeAction = when {
+    !hasNextEpisode -> NextEpisodeAction.NONE
+    isOnline || isNextDownloaded -> NextEpisodeAction.PLAY_NEXT
+    else -> NextEpisodeAction.OFFLINE_EXIT_TO_DOWNLOADS
+}
+
+internal fun accumulateDoubleTapSeconds(
+    currentSide: Int,
+    newSide: Int,
+    currentAccumSec: Int,
+    stepSec: Int
+): Int = if (currentSide == newSide) currentAccumSec + stepSec else stepSec
+
+internal fun computeEffectiveControlsVisibleForSeek(
+    controlsVisible: Boolean,
+    isPlaying: Boolean,
+    isSpinning: Boolean,
+    isDoubleTapSeeking: Boolean,
+    isLocked: Boolean
+): Boolean = shouldShowControlsDuringPlayback(
+    controlsVisible = controlsVisible,
+    isPlaying = isPlaying,
+    isLoadingOrBuffering = isSpinning && !isDoubleTapSeeking,
+    isLocked = isLocked
+)
 
 internal fun formatMillis(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)

@@ -1,18 +1,29 @@
 package com.example
 
+import android.Manifest
 import android.content.ComponentCallbacks2
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,11 +33,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
@@ -35,8 +48,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -44,6 +59,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,11 +74,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -71,10 +89,15 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.Coil
 import coil.ImageLoader
@@ -83,6 +106,7 @@ import coil.memory.MemoryCache
 import com.example.i18n.AppStrings
 import com.example.model.AnimeItem
 import com.example.model.ContentSanitizer
+import com.example.model.DownloadBannerState
 import com.example.model.Episode
 import com.example.model.VideoSource
 import com.example.model.WatchHistoryItem
@@ -97,11 +121,14 @@ import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MyListScreen
 import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.SearchResultsScreen
+import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.screens.WatchHistoryScreen
 import com.example.ui.theme.AnimeGalaxyTheme
 import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GalaxyBorder
 import com.example.ui.theme.GalaxySurface
 import com.example.ui.theme.LavenderMuted
@@ -111,6 +138,7 @@ import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
+import com.example.util.DownloadNotificationHelper
 import com.example.util.NetworkStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -121,6 +149,8 @@ private enum class MainTab {
 
 private sealed interface AppScreen {
     data class Tabs(val tab: MainTab) : AppScreen
+    data object Search : AppScreen
+    data class SearchResults(val query: String) : AppScreen
     data class CategoryGrid(val title: String, val categoryId: String?, val genreFilter: String? = null) : AppScreen
     data class AnimeDetail(val animeId: String) : AppScreen
     data class Player(
@@ -143,10 +173,12 @@ private fun safeResumeSeconds(historyItem: WatchHistoryItem?): Long {
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private val isInPipModeState = mutableStateOf(false)
+    private val openDownloadsTriggerState = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        checkIntentForDownloads(intent)
 
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -180,12 +212,27 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val isInPip by isInPipModeState
+            val openDownloadsTrigger by openDownloadsTriggerState
             AnimeGalaxyTheme {
                 AnimeGalaxyRoot(
                     viewModel = viewModel,
-                    isInPipMode = isInPip
+                    isInPipMode = isInPip,
+                    openDownloadsTrigger = openDownloadsTrigger
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        checkIntentForDownloads(intent)
+    }
+
+    private fun checkIntentForDownloads(intent: Intent?) {
+        if (intent?.getBooleanExtra(DownloadNotificationHelper.EXTRA_OPEN_DOWNLOADS, false) == true) {
+            intent.removeExtra(DownloadNotificationHelper.EXTRA_OPEN_DOWNLOADS)
+            openDownloadsTriggerState.intValue += 1
         }
     }
 
@@ -219,7 +266,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AnimeGalaxyRoot(
     viewModel: MainViewModel,
-    isInPipMode: Boolean
+    isInPipMode: Boolean,
+    openDownloadsTrigger: Int = 0
 ) {
     // Only shell-level flows are collected at the root so scrolling or episode/download updates
     // never recompose the entire navigation chrome and sibling tabs.
@@ -248,6 +296,13 @@ private fun AnimeGalaxyRoot(
     LaunchedEffect(Unit) {
         viewModel.browserFallbackEvents.collect { url ->
             viewModel.downloadManager.openInBrowser(url)
+        }
+    }
+
+    LaunchedEffect(openDownloadsTrigger) {
+        if (openDownloadsTrigger > 0) {
+            backStack.clear()
+            backStack.add(AppScreen.Tabs(MainTab.DOWNLOADS))
         }
     }
 
@@ -398,6 +453,8 @@ private fun AnimeGalaxyRoot(
                                 val screenIndex = backStack.indexOf(nonPlayerScreen).coerceAtLeast(0)
                                 val transitionKey = "screen_${screenIndex}_" + when (nonPlayerScreen) {
                                     is AppScreen.Tabs -> "tabs_${nonPlayerScreen.tab.name}"
+                                    AppScreen.Search -> "search"
+                                    is AppScreen.SearchResults -> "search_results_${nonPlayerScreen.query}"
                                     is AppScreen.CategoryGrid -> "cat_${nonPlayerScreen.title}_${nonPlayerScreen.categoryId}_${nonPlayerScreen.genreFilter}"
                                     is AppScreen.AnimeDetail -> "detail_${nonPlayerScreen.animeId}"
                                     is AppScreen.Auth -> "auth_${nonPlayerScreen.initialTab}"
@@ -418,6 +475,9 @@ private fun AnimeGalaxyRoot(
                                                     networkStatus = networkStatus,
                                                     isTabActive = !isPlayerActive,
                                                     homeListState = homeListState,
+                                                    onOpenSearch = {
+                                                        backStack.add(AppScreen.Search)
+                                                    },
                                                     onOpenAnime = { animeId ->
                                                         viewModel.selectAnimeForDetail(animeId)
                                                         viewModel.prefetchAnimeEpisodes(animeId)
@@ -480,6 +540,43 @@ private fun AnimeGalaxyRoot(
                                                 )
                                             }
                                         }
+                                    }
+
+                                    AppScreen.Search -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
+                                        SearchHost(
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            onBack = ::popScreen,
+                                            onSubmitSearch = { q ->
+                                                viewModel.recordRecentSearch(q)
+                                                backStack.add(AppScreen.SearchResults(q))
+                                            },
+                                            onOpenAnimeFromSearch = { anime, typedQuery ->
+                                                viewModel.recordAnimeOpenedFromSearch(anime, typedQuery)
+                                                viewModel.selectAnimeForDetail(anime.id)
+                                                viewModel.prefetchAnimeEpisodes(anime.id)
+                                                backStack.add(AppScreen.AnimeDetail(anime.id))
+                                            }
+                                        )
+                                    }
+
+                                    is AppScreen.SearchResults -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
+                                        SearchResultsHost(
+                                            query = nonPlayerScreen.query,
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            onBack = ::popScreen,
+                                            onOpenAnimeFromSearch = { anime, typedQuery ->
+                                                viewModel.recordAnimeOpenedFromSearch(anime, typedQuery)
+                                                viewModel.selectAnimeForDetail(anime.id)
+                                                viewModel.prefetchAnimeEpisodes(anime.id)
+                                                backStack.add(AppScreen.AnimeDetail(anime.id))
+                                            },
+                                            onSearchNewTerm = { newTerm ->
+                                                viewModel.recordRecentSearch(newTerm)
+                                                backStack[backStack.lastIndex] = AppScreen.SearchResults(newTerm)
+                                            }
+                                        )
                                     }
 
                                     is AppScreen.CategoryGrid -> saveableStateHolder.SaveableStateProvider(key = transitionKey) {
@@ -586,8 +683,32 @@ private fun AnimeGalaxyRoot(
                                             viewModel.selectAnimeForDetail(relatedId)
                                             viewModel.prefetchAnimeEpisodes(relatedId)
                                             backStack.add(AppScreen.AnimeDetail(relatedId))
+                                        },
+                                        onGoToDownloads = {
+                                            navigateToTab(MainTab.DOWNLOADS)
                                         }
                                     )
+                                }
+
+                                if (!isPlayerActive && !isInPipMode) {
+                                    DownloadStatusTopPillHost(
+                                        viewModel = viewModel,
+                                        strings = strings,
+                                        onOpenDownloads = { navigateToTab(MainTab.DOWNLOADS) },
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+
+                                    if (currentScreen == AppScreen.Tabs(MainTab.HOME)) {
+                                        NotificationPermissionPromptHost(
+                                            viewModel = viewModel,
+                                            strings = strings,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -645,6 +766,7 @@ private fun HomeTabHost(
     networkStatus: NetworkStatus,
     isTabActive: Boolean,
     homeListState: LazyListState,
+    onOpenSearch: () -> Unit,
     onOpenAnime: (String) -> Unit,
     onResumeEpisode: (WatchHistoryItem) -> Unit,
     onOpenCategoryGrid: (title: String, categoryId: String?) -> Unit,
@@ -660,7 +782,6 @@ private fun HomeTabHost(
     val categoryAnimeMap by viewModel.categoryAnimeMap.collectAsStateWithLifecycle()
     val newAnimeIds by viewModel.newAnimeIds.collectAsStateWithLifecycle()
     val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
-    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val isInitialLoading by viewModel.isInitialCatalogLoading.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
 
@@ -675,22 +796,77 @@ private fun HomeTabHost(
         categoryAnimeMap = categoryAnimeMap,
         newAnimeIds = newAnimeIds,
         watchHistory = watchHistory,
-        recentSearches = recentSearches,
         networkStatus = networkStatus,
         isInitialLoading = isInitialLoading,
         isRefreshing = isRefreshing,
         isTabActive = isTabActive,
         homeListState = homeListState,
-        searchResultsProvider = viewModel::searchAnime,
         onRefresh = viewModel::refreshFeed,
         onPrefetchAnime = viewModel::prefetchAnimeEpisodes,
-        onRecordSearch = viewModel::recordRecentSearch,
-        onClearRecentSearches = viewModel::clearRecentSearches,
+        onOpenSearch = onOpenSearch,
         onOpenAnime = onOpenAnime,
         onResumeEpisode = onResumeEpisode,
         onOpenCategoryGrid = onOpenCategoryGrid,
         onOpenLogin = onOpenLogin,
         onOpenDownloads = onOpenDownloads
+    )
+}
+
+@Composable
+private fun SearchHost(
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    onBack: () -> Unit,
+    onSubmitSearch: (String) -> Unit,
+    onOpenAnimeFromSearch: (AnimeItem, String) -> Unit
+) {
+    val trendingTerms by viewModel.trendingSearchTerms.collectAsStateWithLifecycle()
+    val recentAnime by viewModel.recentAnime.collectAsStateWithLifecycle()
+    val mostSearchedAnime by viewModel.mostSearchedAnime.collectAsStateWithLifecycle()
+    val searchIndex by viewModel.searchIndex.collectAsStateWithLifecycle()
+    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
+    val newAnimeIds by viewModel.newAnimeIds.collectAsStateWithLifecycle()
+
+    SearchScreen(
+        strings = strings,
+        trendingTerms = trendingTerms,
+        recentAnime = recentAnime,
+        mostSearchedAnime = mostSearchedAnime,
+        popularGenres = searchIndex.popularGenres,
+        recentSearches = recentSearches,
+        newAnimeIds = newAnimeIds,
+        liveSuggestionsProvider = viewModel::buildLiveSearchSuggestions,
+        onBack = onBack,
+        onSubmitSearch = onSubmitSearch,
+        onOpenAnimeFromSearch = onOpenAnimeFromSearch,
+        onClearRecentSearches = viewModel::clearRecentSearches
+    )
+}
+
+@Composable
+private fun SearchResultsHost(
+    query: String,
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    onBack: () -> Unit,
+    onOpenAnimeFromSearch: (AnimeItem, String) -> Unit,
+    onSearchNewTerm: (String) -> Unit
+) {
+    val newAnimeIds by viewModel.newAnimeIds.collectAsStateWithLifecycle()
+    val trendingTerms by viewModel.trendingSearchTerms.collectAsStateWithLifecycle()
+    val searchIndex by viewModel.searchIndex.collectAsStateWithLifecycle()
+
+    SearchResultsScreen(
+        query = query,
+        strings = strings,
+        newAnimeIds = newAnimeIds,
+        trendingTerms = trendingTerms,
+        popularGenres = searchIndex.popularGenres,
+        searchCatalogProvider = viewModel::searchCatalog,
+        onLoadMoreFromNetwork = viewModel::loadMoreAnimeIfAvailable,
+        onBack = onBack,
+        onOpenAnimeFromSearch = onOpenAnimeFromSearch,
+        onSearchNewTerm = onSearchNewTerm
     )
 }
 
@@ -993,7 +1169,8 @@ private fun PlayerHost(
     onBack: () -> Unit,
     onUpdateEpisode: (Episode, Long) -> Unit,
     onSelectGenre: (String) -> Unit,
-    onOpenRelatedAnime: (String) -> Unit
+    onOpenRelatedAnime: (String) -> Unit,
+    onGoToDownloads: () -> Unit
 ) {
     LaunchedEffect(screen.anime.id) {
         viewModel.selectAnimeForDetail(screen.anime.id)
@@ -1058,8 +1235,224 @@ private fun PlayerHost(
                 sourceUrl = url,
                 reason = reason
             )
-        }
+        },
+        onProbeReachability = viewModel::probeNetworkReachability,
+        onExitOfflineToDownloads = { message ->
+            viewModel.emitToast(message)
+            onGoToDownloads()
+        },
+        onGoToDownloads = onGoToDownloads
     )
+}
+
+/**
+ * Isolated download status top pill host so download progress percentage ticks never recompose Home/Search/Player chrome.
+ */
+@Composable
+private fun DownloadStatusTopPillHost(
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    onOpenDownloads: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bannerState by viewModel.downloadBannerState.collectAsStateWithLifecycle()
+    DownloadStatusTopPillCard(
+        bannerState = bannerState,
+        strings = strings,
+        onOpenDownloads = onOpenDownloads,
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun DownloadStatusTopPillCard(
+    bannerState: DownloadBannerState?,
+    strings: AppStrings,
+    onOpenDownloads: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = bannerState != null,
+        enter = slideInVertically(animationSpec = tween(200)) { -it } + fadeIn(tween(180)),
+        exit = slideOutVertically(animationSpec = tween(180)) { -it } + fadeOut(tween(150)),
+        modifier = modifier
+    ) {
+        val banner = bannerState ?: return@AnimatedVisibility
+        val isComplete = banner.isCompleted
+        val borderColor = if (isComplete) EmeraldSuccess else NeonPurple
+        val bgColor = if (isComplete) EmeraldSuccess.copy(alpha = 0.22f) else GalaxySurface.copy(alpha = 0.96f)
+        val queueSuffix = if (!isComplete && banner.queuedCount > 0) " (+${banner.queuedCount})" else ""
+        val pillLabel = when {
+            isComplete -> "${strings.downloadCompleteStatus} • ${banner.title}"
+            banner.progressPercent > 0 -> "${banner.title} • ${banner.progressPercent}%$queueSuffix"
+            else -> "${strings.queuedStatus} • ${banner.title}$queueSuffix"
+        }
+
+        Surface(
+            shape = RoundedCornerShape(99.dp),
+            color = GalaxySurface,
+            border = BorderStroke(1.dp, borderColor),
+            modifier = Modifier
+                .clip(RoundedCornerShape(99.dp))
+                .clickable(onClick = onOpenDownloads)
+                .testTag("download_top_pill")
+        ) {
+            Row(
+                modifier = Modifier
+                    .background(bgColor)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (isComplete) Icons.Filled.CheckCircle else Icons.Filled.Download,
+                    contentDescription = null,
+                    tint = if (isComplete) EmeraldSuccess else SakuraPink,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = pillLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StarlightWhite,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 260.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationPermissionPromptHost(
+    viewModel: MainViewModel,
+    strings: AppStrings,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val notifPromptState by viewModel.notifPromptState.collectAsStateWithLifecycle()
+    val hasSystemPerm = remember(notifPromptState) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+    var dismissedThisSession by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        dismissedThisSession = true
+        viewModel.saveNotificationPromptDecision(
+            decision = if (granted) "allowed" else "later",
+            dismissedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    val shouldShow = !dismissedThisSession && DownloadNotificationHelper.shouldShowPermissionPrompt(
+        sdkInt = Build.VERSION.SDK_INT,
+        hasPermission = hasSystemPerm,
+        decision = notifPromptState.first,
+        dismissedAtMs = notifPromptState.second
+    )
+
+    NotificationPermissionPromptCard(
+        visible = shouldShow,
+        strings = strings,
+        onNotNow = {
+            dismissedThisSession = true
+            viewModel.saveNotificationPromptDecision(
+                decision = "later",
+                dismissedAtMs = System.currentTimeMillis()
+            )
+        },
+        onAllow = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                dismissedThisSession = true
+                viewModel.saveNotificationPromptDecision("allowed", System.currentTimeMillis())
+            }
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun NotificationPermissionPromptCard(
+    visible: Boolean,
+    strings: AppStrings,
+    onNotNow: () -> Unit,
+    onAllow: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(tween(180)),
+        exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(tween(150)),
+        modifier = modifier
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = GalaxySurface,
+            border = BorderStroke(1.dp, NeonPurple),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("notif_permission_prompt")
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Notifications,
+                        contentDescription = null,
+                        tint = SakuraPink,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = strings.notifPromptMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StarlightWhite,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onNotNow,
+                        modifier = Modifier.testTag("notif_not_now_button")
+                    ) {
+                        Text(strings.notifNotNow, color = LavenderMuted)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = onAllow,
+                        colors = ButtonDefaults.textButtonColors(
+                            containerColor = NeonPurple.copy(alpha = 0.28f),
+                            contentColor = SakuraPink
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("notif_allow_button")
+                    ) {
+                        Text(strings.notifAllow, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

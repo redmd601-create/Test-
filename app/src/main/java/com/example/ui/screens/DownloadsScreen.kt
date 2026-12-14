@@ -20,8 +20,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -50,6 +52,7 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.OfflineBanner
 import com.example.ui.theme.BrandGradientBrush
 import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GalaxyBorder
 import com.example.ui.theme.GalaxySurface
 import com.example.ui.theme.GalaxySurfaceVariant
@@ -139,12 +142,24 @@ fun DownloadsScreen(
                 if (activeDownloads.isNotEmpty()) {
                     items(activeDownloads.values.toList(), key = { "active_${it.episodeId}" }, contentType = { "active_download" }) { active ->
                         val isFailed = active.status == DownloadStatus.FAILED
+                        val isQueued = active.status == DownloadStatus.QUEUED
+                        val isPaused = active.status == DownloadStatus.PAUSED
+                        val statusText = when (active.status) {
+                            DownloadStatus.QUEUED -> "${active.episodeTitle} (${active.quality}) • ${strings.queuedStatus}"
+                            DownloadStatus.DOWNLOADING -> "${active.episodeTitle} (${active.quality}) • ${active.progressPercent}%"
+                            DownloadStatus.PAUSED -> "${active.episodeTitle} (${active.quality}) • ${strings.pause} (${active.progressPercent}%)"
+                            DownloadStatus.FAILED -> active.errorMessage ?: strings.downloadFailedRetry
+                        }
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = GalaxySurface,
                             border = BorderStroke(
                                 1.dp,
-                                if (isFailed) CrimsonError.copy(alpha = 0.7f) else NeonMagenta.copy(alpha = 0.6f)
+                                when {
+                                    isFailed -> CrimsonError.copy(alpha = 0.7f)
+                                    isQueued -> NeonPurple.copy(alpha = 0.6f)
+                                    else -> NeonMagenta.copy(alpha = 0.6f)
+                                }
                             )
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
@@ -152,26 +167,37 @@ fun DownloadsScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(active.animeTitle, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
                                         Text(
-                                            text = if (isFailed) {
-                                                active.errorMessage ?: strings.downloadFailedRetry
-                                            } else {
-                                                "${active.episodeTitle} (${active.quality}) • ${active.progressPercent}%"
-                                            },
+                                            text = statusText,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (isFailed) CrimsonError else SakuraPink
+                                            color = when {
+                                                isFailed -> CrimsonError
+                                                isQueued || isPaused -> LavenderMuted
+                                                else -> SakuraPink
+                                            }
                                         )
                                     }
-                                    if (active.status == DownloadStatus.DOWNLOADING) {
-                                        IconButton(onClick = { onPauseDownload(active.episodeId) }) {
-                                            Icon(Icons.Filled.Pause, contentDescription = strings.pause, tint = StarlightWhite)
-                                        }
-                                    } else {
-                                        IconButton(onClick = { onResumeDownload(active.episodeId) }) {
+                                    when (active.status) {
+                                        DownloadStatus.QUEUED -> {
                                             Icon(
-                                                imageVector = if (isFailed) Icons.Filled.Refresh else Icons.Filled.PlayArrow,
-                                                contentDescription = strings.resume,
-                                                tint = NeonMagenta
+                                                imageVector = Icons.Filled.HourglassEmpty,
+                                                contentDescription = strings.queuedStatus,
+                                                tint = NeonPurple,
+                                                modifier = Modifier.padding(end = 6.dp).size(18.dp)
                                             )
+                                        }
+                                        DownloadStatus.DOWNLOADING -> {
+                                            IconButton(onClick = { onPauseDownload(active.episodeId) }) {
+                                                Icon(Icons.Filled.Pause, contentDescription = strings.pause, tint = StarlightWhite)
+                                            }
+                                        }
+                                        DownloadStatus.PAUSED, DownloadStatus.FAILED -> {
+                                            IconButton(onClick = { onResumeDownload(active.episodeId) }) {
+                                                Icon(
+                                                    imageVector = if (isFailed) Icons.Filled.Refresh else Icons.Filled.PlayArrow,
+                                                    contentDescription = strings.resume,
+                                                    tint = NeonMagenta
+                                                )
+                                            }
                                         }
                                     }
                                     IconButton(onClick = { onCancelDownload(active.episodeId) }) {
@@ -179,12 +205,20 @@ fun DownloadsScreen(
                                     }
                                 }
                                 Spacer(Modifier.height(6.dp))
-                                LinearProgressIndicator(
-                                    progress = { active.progressPercent / 100f },
-                                    modifier = Modifier.fillMaxWidth().height(4.dp),
-                                    color = if (isFailed) CrimsonError else NeonMagenta,
-                                    trackColor = GalaxySurfaceVariant
-                                )
+                                if (isQueued) {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth().height(4.dp),
+                                        color = NeonPurple,
+                                        trackColor = GalaxySurfaceVariant
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        progress = { active.progressPercent / 100f },
+                                        modifier = Modifier.fillMaxWidth().height(4.dp),
+                                        color = if (isFailed) CrimsonError else NeonMagenta,
+                                        trackColor = GalaxySurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -246,11 +280,20 @@ fun DownloadsScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "${dl.quality} • ${formatBytes(dl.fileSizeBytes)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = LavenderMuted
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CheckCircle,
+                                        contentDescription = strings.downloadedLabel,
+                                        tint = EmeraldSuccess,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "${dl.quality} • ${formatBytes(dl.fileSizeBytes)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LavenderMuted
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = { onPlayOffline(dl) },
