@@ -195,7 +195,7 @@ class MainActivity : ComponentActivity() {
                 .allowRgb565(true)
                 .crossfade(false)
                 .respectCacheHeaders(false)
-                .bitmapFactoryMaxParallelism(if (isLowEnd) 1 else 2)
+                .bitmapFactoryMaxParallelism(if (isLowEnd) 2 else 3)
                 .memoryCache {
                     MemoryCache.Builder(applicationContext)
                         .maxSizePercent(if (isLowEnd) 0.22 else 0.28)
@@ -279,7 +279,7 @@ private fun AnimeGalaxyRoot(
     val snackbarHostState = remember { SnackbarHostState() }
     val backStack = remember { mutableStateListOf<AppScreen>(AppScreen.Tabs(MainTab.HOME)) }
     @OptIn(ExperimentalFoundationApi::class)
-    val homePrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 5) }
+    val homePrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
     @OptIn(ExperimentalFoundationApi::class)
     val homeListState = rememberLazyListState(prefetchStrategy = homePrefetchStrategy)
     val myListGridState = rememberLazyGridState()
@@ -365,18 +365,53 @@ private fun AnimeGalaxyRoot(
             val isPlayerActive = currentScreen is AppScreen.Player
             val showNavChrome = currentScreen is AppScreen.Tabs && !isInPipMode
 
-            fun popScreen() {
-                if (backStack.size > 1) {
-                    backStack.removeAt(backStack.lastIndex)
-                } else {
-                    backStack[0] = AppScreen.Tabs(MainTab.HOME)
+            val popScreenCallback: () -> Unit = remember {
+                {
+                    if (backStack.size > 1) {
+                        backStack.removeAt(backStack.lastIndex)
+                    } else {
+                        backStack[0] = AppScreen.Tabs(MainTab.HOME)
+                    }
                 }
             }
 
-            fun navigateToTab(tab: MainTab) {
-                if (backStack.size == 1 && backStack[0] == AppScreen.Tabs(tab)) return
-                backStack.clear()
-                backStack.add(AppScreen.Tabs(tab))
+            val navigateToTabCallback: (MainTab) -> Unit = remember {
+                { tab ->
+                    if (!(backStack.size == 1 && backStack[0] == AppScreen.Tabs(tab))) {
+                        backStack.clear()
+                        backStack.add(AppScreen.Tabs(tab))
+                    }
+                }
+            }
+
+            val onOpenSearchCallback: () -> Unit = remember {
+                { backStack.add(AppScreen.Search); Unit }
+            }
+            val onOpenAnimeCallback: (String) -> Unit = remember(viewModel) {
+                { animeId ->
+                    viewModel.selectAnimeForDetail(animeId)
+                    viewModel.prefetchAnimeEpisodes(animeId)
+                    backStack.add(AppScreen.AnimeDetail(animeId))
+                    Unit
+                }
+            }
+            val onResumeEpisodeCallback: (WatchHistoryItem) -> Unit = remember(viewModel) {
+                { historyItem ->
+                    viewModel.selectAnimeForDetail(historyItem.animeId)
+                    pendingResumeHistory = historyItem
+                }
+            }
+            val onOpenCategoryGridCallback: (String, String?) -> Unit = remember {
+                { title, catId ->
+                    backStack.add(AppScreen.CategoryGrid(title, catId))
+                    Unit
+                }
+            }
+            val onOpenLoginDefaultCallback: () -> Unit = remember {
+                { backStack.add(AppScreen.Auth(0)); Unit }
+            }
+            val onOpenDownloadsCallback: () -> Unit = remember(navigateToTabCallback) {
+                { navigateToTabCallback(MainTab.DOWNLOADS) }
             }
 
             val navLabels = remember(strings) {
@@ -410,7 +445,7 @@ private fun AnimeGalaxyRoot(
                                 activeTab = (currentScreen as AppScreen.Tabs).tab,
                                 isOnline = networkStatus.isOnline,
                                 labels = navLabels,
-                                onSelectTab = ::navigateToTab
+                                onSelectTab = navigateToTabCallback
                             )
                         }
                     }
@@ -425,7 +460,7 @@ private fun AnimeGalaxyRoot(
                                 activeTab = (currentScreen as AppScreen.Tabs).tab,
                                 isOnline = networkStatus.isOnline,
                                 labels = navLabels,
-                                onSelectTab = ::navigateToTab
+                                onSelectTab = navigateToTabCallback
                             )
                         }
 
@@ -475,39 +510,20 @@ private fun AnimeGalaxyRoot(
                                                     networkStatus = networkStatus,
                                                     isTabActive = !isPlayerActive,
                                                     homeListState = homeListState,
-                                                    onOpenSearch = {
-                                                        backStack.add(AppScreen.Search)
-                                                    },
-                                                    onOpenAnime = { animeId ->
-                                                        viewModel.selectAnimeForDetail(animeId)
-                                                        viewModel.prefetchAnimeEpisodes(animeId)
-                                                        backStack.add(AppScreen.AnimeDetail(animeId))
-                                                    },
-                                                    onResumeEpisode = { historyItem ->
-                                                        viewModel.selectAnimeForDetail(historyItem.animeId)
-                                                        pendingResumeHistory = historyItem
-                                                    },
-                                                    onOpenCategoryGrid = { title, catId ->
-                                                        backStack.add(AppScreen.CategoryGrid(title, catId))
-                                                    },
-                                                    onOpenLogin = {
-                                                        backStack.add(AppScreen.Auth(0))
-                                                    },
-                                                    onOpenDownloads = {
-                                                        navigateToTab(MainTab.DOWNLOADS)
-                                                    }
+                                                    onOpenSearch = onOpenSearchCallback,
+                                                    onOpenAnime = onOpenAnimeCallback,
+                                                    onResumeEpisode = onResumeEpisodeCallback,
+                                                    onOpenCategoryGrid = onOpenCategoryGridCallback,
+                                                    onOpenLogin = onOpenLoginDefaultCallback,
+                                                    onOpenDownloads = onOpenDownloadsCallback
                                                 )
 
                                                 MainTab.MY_LIST -> MyListTabHost(
                                                     viewModel = viewModel,
                                                     strings = strings,
                                                     gridState = myListGridState,
-                                                    onOpenLogin = { backStack.add(AppScreen.Auth(0)) },
-                                                    onOpenAnime = { animeId ->
-                                                        viewModel.selectAnimeForDetail(animeId)
-                                                        viewModel.prefetchAnimeEpisodes(animeId)
-                                                        backStack.add(AppScreen.AnimeDetail(animeId))
-                                                    }
+                                                    onOpenLogin = onOpenLoginDefaultCallback,
+                                                    onOpenAnime = onOpenAnimeCallback
                                                 )
 
                                                 MainTab.DOWNLOADS -> DownloadsTabHost(
@@ -534,9 +550,9 @@ private fun AnimeGalaxyRoot(
                                                     onOpenAdminPanel = {
                                                         backStack.add(AppScreen.AdminPanel)
                                                     },
-                                                    onOpenMyList = { navigateToTab(MainTab.MY_LIST) },
+                                                    onOpenMyList = { navigateToTabCallback(MainTab.MY_LIST) },
                                                     onOpenHistory = { backStack.add(AppScreen.WatchHistory) },
-                                                    onOpenDownloads = { navigateToTab(MainTab.DOWNLOADS) }
+                                                    onOpenDownloads = onOpenDownloadsCallback
                                                 )
                                             }
                                         }
@@ -546,7 +562,7 @@ private fun AnimeGalaxyRoot(
                                         SearchHost(
                                             viewModel = viewModel,
                                             strings = strings,
-                                            onBack = ::popScreen,
+                                            onBack = popScreenCallback,
                                             onSubmitSearch = { q ->
                                                 viewModel.recordRecentSearch(q)
                                                 backStack.add(AppScreen.SearchResults(q))
@@ -565,7 +581,7 @@ private fun AnimeGalaxyRoot(
                                             query = nonPlayerScreen.query,
                                             viewModel = viewModel,
                                             strings = strings,
-                                            onBack = ::popScreen,
+                                            onBack = popScreenCallback,
                                             onOpenAnimeFromSearch = { anime, typedQuery ->
                                                 viewModel.recordAnimeOpenedFromSearch(anime, typedQuery)
                                                 viewModel.selectAnimeForDetail(anime.id)
@@ -584,12 +600,8 @@ private fun AnimeGalaxyRoot(
                                             screen = nonPlayerScreen,
                                             viewModel = viewModel,
                                             strings = strings,
-                                            onBack = ::popScreen,
-                                            onOpenAnime = { animeId ->
-                                                viewModel.selectAnimeForDetail(animeId)
-                                                viewModel.prefetchAnimeEpisodes(animeId)
-                                                backStack.add(AppScreen.AnimeDetail(animeId))
-                                            }
+                                            onBack = popScreenCallback,
+                                            onOpenAnime = onOpenAnimeCallback
                                         )
                                     }
 
@@ -598,7 +610,7 @@ private fun AnimeGalaxyRoot(
                                             animeId = nonPlayerScreen.animeId,
                                             viewModel = viewModel,
                                             strings = strings,
-                                            onBack = ::popScreen,
+                                            onBack = popScreenCallback,
                                             onRequireLogin = { showLoginPromptDialog = true },
                                             onPlayEpisode = { anime, ep, resume ->
                                                 backStack.add(
@@ -627,7 +639,7 @@ private fun AnimeGalaxyRoot(
                                             viewModel = viewModel,
                                             strings = strings,
                                             petalCount = adaptivePetalCount,
-                                            onBack = ::popScreen
+                                            onBack = popScreenCallback
                                         )
                                     }
 
@@ -635,11 +647,8 @@ private fun AnimeGalaxyRoot(
                                         WatchHistoryHost(
                                             viewModel = viewModel,
                                             strings = strings,
-                                            onBack = ::popScreen,
-                                            onResumeEpisode = { item ->
-                                                viewModel.selectAnimeForDetail(item.animeId)
-                                                pendingResumeHistory = item
-                                            }
+                                            onBack = popScreenCallback,
+                                            onResumeEpisode = onResumeEpisodeCallback
                                         )
                                     }
 
@@ -647,7 +656,7 @@ private fun AnimeGalaxyRoot(
                                         AdminHost(
                                             viewModel = viewModel,
                                             strings = strings,
-                                            onExit = ::popScreen
+                                            onExit = popScreenCallback
                                         )
                                     }
 
@@ -661,7 +670,7 @@ private fun AnimeGalaxyRoot(
                                         strings = strings,
                                         networkStatus = networkStatus,
                                         isInPipMode = isInPipMode,
-                                        onBack = ::popScreen,
+                                        onBack = popScreenCallback,
                                         onUpdateEpisode = { nextEp, resume ->
                                             if (backStack.isNotEmpty() && backStack.last() is AppScreen.Player) {
                                                 backStack[backStack.lastIndex] = currentScreen.copy(
@@ -679,14 +688,8 @@ private fun AnimeGalaxyRoot(
                                                 )
                                             )
                                         },
-                                        onOpenRelatedAnime = { relatedId ->
-                                            viewModel.selectAnimeForDetail(relatedId)
-                                            viewModel.prefetchAnimeEpisodes(relatedId)
-                                            backStack.add(AppScreen.AnimeDetail(relatedId))
-                                        },
-                                        onGoToDownloads = {
-                                            navigateToTab(MainTab.DOWNLOADS)
-                                        }
+                                        onOpenRelatedAnime = onOpenAnimeCallback,
+                                        onGoToDownloads = onOpenDownloadsCallback
                                     )
                                 }
 
@@ -694,7 +697,7 @@ private fun AnimeGalaxyRoot(
                                     DownloadStatusTopPillHost(
                                         viewModel = viewModel,
                                         strings = strings,
-                                        onOpenDownloads = { navigateToTab(MainTab.DOWNLOADS) },
+                                        onOpenDownloads = onOpenDownloadsCallback,
                                         modifier = Modifier
                                             .align(Alignment.TopCenter)
                                             .padding(horizontal = 12.dp, vertical = 8.dp)

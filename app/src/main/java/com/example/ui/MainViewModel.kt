@@ -308,16 +308,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             firebase.observeBanners().collectLatest { list ->
-                _banners.value = list
-                prefs.cacheCatalogSnapshot(banners = list)
-                prewarmBannerImages(list)
+                if (_banners.value != list) {
+                    _banners.value = list
+                    prefs.cacheCatalogSnapshot(banners = list)
+                    prewarmBannerImages(list)
+                }
             }
         }
 
         viewModelScope.launch {
             firebase.observeCategories().collectLatest { list ->
-                _categories.value = list
-                prefs.cacheCatalogSnapshot(categories = list)
+                if (_categories.value != list) {
+                    _categories.value = list
+                    prefs.cacheCatalogSnapshot(categories = list)
+                }
             }
         }
 
@@ -325,10 +329,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _animeFetchLimit.flatMapLatest { limit ->
                 firebase.observeAnimeList(limit)
             }.collectLatest { list ->
-                _animeList.value = list
+                val changed = _animeList.value != list
+                if (changed) {
+                    _animeList.value = list
+                }
                 _isInitialCatalogLoading.value = false
-                prefs.cacheCatalogSnapshot(animeList = list, maxAnimeItems = 100)
-                prewarmPosterImages(list)
+                if (changed) {
+                    prefs.cacheCatalogSnapshot(animeList = list, maxAnimeItems = 100)
+                    prewarmPosterImages(list)
+                }
             }
         }
 
@@ -389,31 +398,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun prewarmBannerImages(banners: List<BannerItem>) {
         if (banners.isEmpty()) return
-        val urls = banners.mapNotNull { it.imageUrl.trim().takeIf(String::isNotBlank) }
-        enqueueImagePrewarm(urls, widthPx = 560, heightPx = 315, initialDelayMs = 450L)
+        val urls = banners.take(5).mapNotNull { it.imageUrl.trim().takeIf(String::isNotBlank) }
+        enqueueImagePrewarm(urls, widthPx = 560, heightPx = 315, initialDelayMs = 600L)
     }
 
     private fun prewarmPosterImages(animeList: List<AnimeItem>) {
         if (animeList.isEmpty()) return
-        val seen = LinkedHashSet<String>(64)
-        for (item in animeList.take(30)) {
+        // Prewarm only top visible-fold posters (6 trending + 6 recent = max 12) so Coil never
+        // starves active scroll decoding with dozens of queued background bitmaps.
+        val seen = LinkedHashSet<String>(12)
+        for (item in animeList.sortedByDescending { it.rating }.take(6)) {
             val u = item.posterUrl.trim()
             if (u.isNotBlank()) seen.add(u)
         }
-        val cats = _categories.value
-        for (cat in cats) {
-            var count = 0
-            for (item in animeList) {
-                if (item.categoryIds.contains(cat.id)) {
-                    val u = item.posterUrl.trim()
-                    if (u.isNotBlank()) seen.add(u)
-                    count++
-                    if (count >= 5 || seen.size >= 64) break
-                }
+        if (seen.size < 12) {
+            for (item in animeList.sortedByDescending { it.createdAt }.take(6)) {
+                val u = item.posterUrl.trim()
+                if (u.isNotBlank()) seen.add(u)
+                if (seen.size >= 12) break
             }
-            if (seen.size >= 64) break
         }
-        enqueueImagePrewarm(seen.toList(), widthPx = 220, heightPx = 330, initialDelayMs = 650L)
+        enqueueImagePrewarm(seen.toList(), widthPx = 220, heightPx = 330, initialDelayMs = 1200L)
     }
 
     private fun enqueueImagePrewarm(
@@ -443,6 +448,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .build()
                 loader.enqueue(req)
+                delay(35L)
             }
         }
     }

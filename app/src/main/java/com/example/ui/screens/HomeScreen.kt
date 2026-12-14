@@ -62,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -417,6 +418,9 @@ fun HomeScreen(
                                     val rowState = remember(cat.id) {
                                         sectionRowStates.getOrPut("cat_${cat.id}") { LazyListState() }
                                     }
+                                    val seeAllCategory = remember(cat.id, cat.name, onOpenCategoryGrid) {
+                                        { onOpenCategoryGrid(cat.name, cat.id) }
+                                    }
                                     AnimeHorizontalSection(
                                         title = cat.name,
                                         items = catAnime,
@@ -424,7 +428,7 @@ fun HomeScreen(
                                         newBadgeText = strings.newBadge,
                                         seeAllText = strings.seeAll,
                                         rowState = rowState,
-                                        onSeeAll = { onOpenCategoryGrid(cat.name, cat.id) },
+                                        onSeeAll = seeAllCategory,
                                         onOpenAnime = onOpenAnime
                                     )
                                 }
@@ -491,10 +495,10 @@ private fun BannerCarousel(
 
     val bannerFling = PagerDefaults.flingBehavior(
         state = pagerState,
-        pagerSnapDistance = PagerSnapDistance.atMost(2),
-        snapPositionalThreshold = 0.20f,
+        pagerSnapDistance = PagerSnapDistance.atMost(1),
+        snapPositionalThreshold = 0.25f,
         snapAnimationSpec = spring(
-            stiffness = 750f,
+            stiffness = Spring.StiffnessMedium,
             dampingRatio = Spring.DampingRatioNoBouncy
         )
     )
@@ -505,7 +509,7 @@ private fun BannerCarousel(
             key = { idx -> banners.getOrNull(idx)?.id ?: idx },
             contentPadding = PaddingValues(horizontal = 16.dp),
             pageSpacing = 12.dp,
-            beyondViewportPageCount = (banners.size - 1).coerceIn(1, 3),
+            beyondViewportPageCount = 1,
             flingBehavior = bannerFling,
             modifier = Modifier.fillMaxWidth()
         ) { page ->
@@ -523,7 +527,10 @@ private fun BannerCarousel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(206.dp)
-                    .clip(BannerShape)
+                    .graphicsLayer {
+                        clip = true
+                        shape = BannerShape
+                    }
                     .background(GalaxySurface)
                     .clickable(onClick = bannerClick)
             ) {
@@ -532,12 +539,12 @@ private fun BannerCarousel(
                     contentDescription = banner.title,
                     targetWidthPx = 560,
                     targetHeightPx = 315,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(BannerOverlayBrush)
-                        }
+                        .background(BannerOverlayBrush)
                 )
                 Column(
                     modifier = Modifier

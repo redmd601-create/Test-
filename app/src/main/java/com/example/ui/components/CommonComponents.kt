@@ -473,7 +473,10 @@ fun PosterCard(
     isNew: Boolean = false
 ) {
     val ratingText = remember(anime.rating) {
-        if (anime.rating > 0.0) String.format(Locale.US, "★ %.1f", anime.rating) else ""
+        if (anime.rating > 0.0) {
+            val tenths = ((anime.rating * 10.0) + 0.5).toInt()
+            "★ ${tenths / 10}.${tenths % 10}"
+        } else ""
     }
     val clickModifier = remember(anime.id, onAnimeClick) {
         Modifier.clickable { onAnimeClick(anime.id) }
@@ -494,7 +497,10 @@ fun PosterCard(
     ) {
         Box(
             modifier = posterBoxModifier
-                .clip(PosterCardShape)
+                .graphicsLayer {
+                    clip = true
+                    shape = PosterCardShape
+                }
                 .background(GalaxySurface)
         ) {
             GalaxyAsyncImage(

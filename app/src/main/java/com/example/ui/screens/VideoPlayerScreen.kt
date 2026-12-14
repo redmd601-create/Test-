@@ -147,6 +147,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -1030,8 +1031,13 @@ private fun StableExoPlayerBox(
                 .setMaxVideoSize(1920, 1080)
                 .build()
         }
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(context, extractorsFactory)
+                    .setDataSourceFactory(dataSourceFactory)
+            )
             .setLoadControl(loadControl)
             .setTrackSelector(trackSelector)
             .build()
@@ -1101,12 +1107,19 @@ private fun StableExoPlayerBox(
     val latestOnProbeReachability by rememberUpdatedState(onProbeReachability)
     val latestOnExitOfflineToDownloads by rememberUpdatedState(onExitOfflineToDownloads)
     val latestIsLocked by rememberUpdatedState(isLocked)
+    val latestExoPlaybackState by rememberUpdatedState(exoPlaybackState)
+    val latestOnShowToast by rememberUpdatedState(onShowToast)
     val latestDurationMs by rememberUpdatedState(durationMs)
     val latestIsSpinning by rememberUpdatedState(
         (playerState == PlayerUiState.LOADING || playerState == PlayerUiState.BUFFERING) && errorMessage == null
     )
 
-    val effectiveSeekable = isMediaSeekable && (isOfflineFile || (linkCheckResult?.isSeekable ?: true))
+    val effectiveSeekable = computeEffectiveSeekable(
+        isOfflineFile = isOfflineFile,
+        isMediaSeekable = isMediaSeekable,
+        exoPlaybackState = exoPlaybackState,
+        linkCheckResult = linkCheckResult
+    )
     val latestEffectiveSeekable by rememberUpdatedState(effectiveSeekable)
     val isSpinning = (playerState == PlayerUiState.LOADING || playerState == PlayerUiState.BUFFERING) && errorMessage == null
     val revealVideoLayer = shouldRevealVideoSurface(
@@ -1117,13 +1130,36 @@ private fun StableExoPlayerBox(
         videoHeight = videoHeight
     )
 
+    fun resolveLiveDurationMs(): Long {
+        val playerDur = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        return if (playerDur > 0L) playerDur else latestDurationMs
+    }
+
+    fun resolveLiveSeekable(): Boolean {
+        if (latestIsOfflineFile) return true
+        val state = latestExoPlaybackState
+        if (state == Player.STATE_READY || state == Player.STATE_ENDED) {
+            return exoPlayer.isCurrentMediaItemSeekable || latestEffectiveSeekable
+        }
+        return latestEffectiveSeekable
+    }
+
     fun performSeek(targetMs: Long) {
-        if (durationMs <= 0L || !effectiveSeekable) {
-            onShowToast(strings.seekDisabledToast)
+        val dur = resolveLiveDurationMs()
+        if (dur <= 0L) {
+            if ((latestExoPlaybackState == Player.STATE_READY || latestExoPlaybackState == Player.STATE_ENDED) &&
+                !resolveLiveSeekable()
+            ) {
+                latestOnShowToast(latestStrings.seekDisabledToast)
+            }
+            return
+        }
+        if (!resolveLiveSeekable()) {
+            latestOnShowToast(latestStrings.seekDisabledToast)
             return
         }
         val wasPlaying = exoPlayer.playWhenReady || exoPlayer.isPlaying
-        val clamped = clampSeekTargetMs(targetMs, durationMs, edgeGuardMs = 250L)
+        val clamped = clampSeekTargetMs(targetMs, dur, edgeGuardMs = 250L)
         isSeeking = true
         pushDebugEvent("seekTo(${clamped / 1000}s)")
         exoPlayer.seekTo(clamped)
@@ -1132,9 +1168,17 @@ private fun StableExoPlayerBox(
     }
 
     fun skipByDelta(deltaMs: Long, isFromDoubleTap: Boolean = false) {
-        val dur = latestDurationMs
-        if (dur <= 0L || !latestEffectiveSeekable) {
-            onShowToast(latestStrings.seekDisabledToast)
+        val dur = resolveLiveDurationMs()
+        if (dur <= 0L) {
+            if ((latestExoPlaybackState == Player.STATE_READY || latestExoPlaybackState == Player.STATE_ENDED) &&
+                !resolveLiveSeekable()
+            ) {
+                latestOnShowToast(latestStrings.seekDisabledToast)
+            }
+            return
+        }
+        if (!resolveLiveSeekable()) {
+            latestOnShowToast(latestStrings.seekDisabledToast)
             return
         }
         val basePos = if (isFromDoubleTap && isDoubleTapSeeking && pendingSeekTargetMs >= 0L) {
@@ -1225,6 +1269,13 @@ private fun StableExoPlayerBox(
         exoPlayer.setMediaItem(builder.build(), true)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = autoplayWhenReady
+    }
+
+    LaunchedEffect(linkCheckResult?.durationSec, episodeToken) {
+        val probedSec = linkCheckResult?.durationSec ?: 0
+        if (probedSec > 0 && durationMs <= 0L) {
+            durationMs = probedSec * 1000L
+        }
     }
 
     // Show "Slow connection… still loading" at 10s without aborting slow streams; abort early if host confirmed non-video/4xx
@@ -1378,7 +1429,13 @@ private fun StableExoPlayerBox(
                 if (realDur != C.TIME_UNSET && realDur > 0L) {
                     durationMs = realDur
                 }
-                isMediaSeekable = exoPlayer.isCurrentMediaItemSeekable
+                if (latestIsOfflineFile ||
+                    exoPlayer.playbackState == Player.STATE_READY ||
+                    exoPlayer.playbackState == Player.STATE_ENDED ||
+                    realDur > 0L
+                ) {
+                    isMediaSeekable = latestIsOfflineFile || exoPlayer.isCurrentMediaItemSeekable
+                }
             }
 
             override fun onPositionDiscontinuity(
@@ -1407,7 +1464,7 @@ private fun StableExoPlayerBox(
                         pushDebugEvent("state(BUFFERING)")
                     }
                     Player.STATE_READY -> {
-                        isMediaSeekable = exoPlayer.isCurrentMediaItemSeekable
+                        isMediaSeekable = latestIsOfflineFile || exoPlayer.isCurrentMediaItemSeekable
                         val realDur = exoPlayer.duration
                         if (realDur != C.TIME_UNSET && realDur > 0L) {
                             durationMs = realDur
@@ -1416,6 +1473,7 @@ private fun StableExoPlayerBox(
                         if (vSize.width > 0 && vSize.height > 0) {
                             videoWidth = vSize.width
                             videoHeight = vSize.height
+                            if (exoPlayer.isPlaying) firstFrameRendered = true
                         }
                         if (!appliedInitialResume) {
                             appliedInitialResume = true
@@ -1686,13 +1744,23 @@ private fun StableExoPlayerBox(
                             },
                             onDoubleTap = { offset ->
                                 if (latestIsLocked) return@detectTapGestures
+                                val liveDur = resolveLiveDurationMs()
+                                val liveSeekable = resolveLiveSeekable()
+                                if (liveDur <= 0L) {
+                                    if ((latestExoPlaybackState == Player.STATE_READY || latestExoPlaybackState == Player.STATE_ENDED) &&
+                                        !liveSeekable
+                                    ) {
+                                        latestOnShowToast(latestStrings.seekDisabledToast)
+                                    }
+                                    return@detectTapGestures
+                                }
+                                if (!liveSeekable) {
+                                    latestOnShowToast(latestStrings.seekDisabledToast)
+                                    return@detectTapGestures
+                                }
                                 val isRight = offset.x > size.width / 2f
                                 val newSide = if (isRight) 1 else -1
                                 val stepSec = if (isRight) 10 else -10
-                                if (latestDurationMs <= 0L || !latestEffectiveSeekable) {
-                                    onShowToast(latestStrings.seekDisabledToast)
-                                    return@detectTapGestures
-                                }
                                 doubleTapAccumSec = accumulateDoubleTapSeconds(
                                     currentSide = doubleTapSide,
                                     newSide = newSide,
@@ -2654,7 +2722,20 @@ internal fun shouldRevealVideoSurface(
     playbackStateReady: Boolean = true,
     videoWidth: Int,
     videoHeight: Int
-): Boolean = playbackStateReady && videoWidth > 0 && videoHeight > 0 && (firstFrameRendered || isPlaying)
+): Boolean = videoWidth > 0 && videoHeight > 0 && (firstFrameRendered || (playbackStateReady && isPlaying))
+
+internal fun computeEffectiveSeekable(
+    isOfflineFile: Boolean,
+    isMediaSeekable: Boolean,
+    exoPlaybackState: Int,
+    linkCheckResult: LinkTestResult?
+): Boolean = when {
+    isOfflineFile -> true
+    exoPlaybackState == Player.STATE_READY || exoPlaybackState == Player.STATE_ENDED -> isMediaSeekable
+    else -> isMediaSeekable && (linkCheckResult?.let {
+        if (it.statusCode in 200..299) it.isSeekable else true
+    } ?: true)
+}
 
 internal fun shouldShowControlsDuringPlayback(
     controlsVisible: Boolean,

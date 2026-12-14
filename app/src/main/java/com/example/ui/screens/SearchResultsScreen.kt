@@ -270,12 +270,15 @@ fun SearchResultsScreen(
                     .testTag("search_results_grid")
             ) {
                 items(visibleItems, key = { it.id }, contentType = { "poster_card" }) { anime ->
+                    val onOpenItem: (String) -> Unit = remember(anime.id, query, onOpenAnimeFromSearch) {
+                        { _: String -> onOpenAnimeFromSearch(anime, query) }
+                    }
                     PosterCard(
                         anime = anime,
                         cardHeight = null,
                         isNew = newAnimeIds.contains(anime.id),
                         newBadgeText = strings.newBadge,
-                        onAnimeClick = { onOpenAnimeFromSearch(anime, query) },
+                        onAnimeClick = onOpenItem,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

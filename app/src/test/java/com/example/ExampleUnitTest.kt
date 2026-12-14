@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Build
+import androidx.media3.common.Player
 import com.example.model.AnimeItem
 import com.example.model.AnimeSearchStat
 import com.example.model.AppSettings
@@ -17,6 +18,7 @@ import com.example.ui.screens.accumulateDoubleTapSeconds
 import com.example.ui.screens.canSelectEpisodeForPlayback
 import com.example.ui.screens.clampSeekTargetMs
 import com.example.ui.screens.computeEffectiveControlsVisibleForSeek
+import com.example.ui.screens.computeEffectiveSeekable
 import com.example.ui.screens.computeShouldShowPauseIcon
 import com.example.ui.screens.findLowerQualitySource
 import com.example.ui.screens.formatMillis
@@ -28,6 +30,7 @@ import com.example.ui.screens.shouldRevealVideoSurface
 import com.example.ui.screens.shouldShowControlsDuringPlayback
 import com.example.util.DeviceCapabilityDetector
 import com.example.util.DownloadNotificationHelper
+import com.example.util.LinkTestResult
 import com.example.util.LiveSearchSuggestion
 import com.example.util.SearchEngine
 import org.junit.Assert.assertEquals
@@ -92,7 +95,9 @@ class ExampleUnitTest {
         assertFalse(shouldRevealVideoSurface(firstFrameRendered = false, isPlaying = false, playbackStateReady = true, videoWidth = 0, videoHeight = 0))
         assertFalse(shouldRevealVideoSurface(firstFrameRendered = false, isPlaying = true, playbackStateReady = true, videoWidth = 0, videoHeight = 0))
         assertFalse(shouldRevealVideoSurface(firstFrameRendered = true, isPlaying = false, playbackStateReady = true, videoWidth = 0, videoHeight = 0))
-        assertFalse(shouldRevealVideoSurface(firstFrameRendered = true, isPlaying = true, playbackStateReady = false, videoWidth = 1280, videoHeight = 720))
+        assertFalse(shouldRevealVideoSurface(firstFrameRendered = false, isPlaying = true, playbackStateReady = false, videoWidth = 1280, videoHeight = 720))
+        assertTrue(shouldRevealVideoSurface(firstFrameRendered = true, isPlaying = true, playbackStateReady = false, videoWidth = 1280, videoHeight = 720))
+        assertTrue(shouldRevealVideoSurface(firstFrameRendered = true, isPlaying = false, playbackStateReady = false, videoWidth = 1280, videoHeight = 720))
         assertTrue(shouldRevealVideoSurface(firstFrameRendered = true, isPlaying = false, playbackStateReady = true, videoWidth = 1280, videoHeight = 720))
         assertTrue(shouldRevealVideoSurface(firstFrameRendered = false, isPlaying = true, playbackStateReady = true, videoWidth = 1280, videoHeight = 720))
 
@@ -402,6 +407,60 @@ class ExampleUnitTest {
                 isSpinning = true,
                 isDoubleTapSeeking = false,
                 isLocked = false
+            )
+        )
+    }
+
+    @Test
+    fun computeEffectiveSeekableHandlesOfflineAndUnreliableRangeProbes() {
+        fun probe(statusCode: Int, isSeekable: Boolean) = LinkTestResult(
+            url = "https://cdn.example.com/ep.mp4",
+            formatDetected = "MP4",
+            isValidVideo = true,
+            isSeekable = isSeekable,
+            corsOk = true,
+            contentType = "video/mp4",
+            durationSec = 1440,
+            statusCode = statusCode
+        )
+
+        // Offline downloads must ALWAYS be seekable regardless of timeline or probe state
+        assertTrue(
+            computeEffectiveSeekable(
+                isOfflineFile = true,
+                isMediaSeekable = false,
+                exoPlaybackState = Player.STATE_BUFFERING,
+                linkCheckResult = probe(statusCode = 0, isSeekable = false)
+            )
+        )
+
+        // When READY/ENDED, ExoPlayer's seekable flag overrides failed/200 range probes
+        assertTrue(
+            computeEffectiveSeekable(
+                isOfflineFile = false,
+                isMediaSeekable = true,
+                exoPlaybackState = Player.STATE_READY,
+                linkCheckResult = probe(statusCode = 200, isSeekable = false)
+            )
+        )
+
+        // Failed probe (statusCode = 0) during buffering must NOT block seeking
+        assertTrue(
+            computeEffectiveSeekable(
+                isOfflineFile = false,
+                isMediaSeekable = true,
+                exoPlaybackState = Player.STATE_BUFFERING,
+                linkCheckResult = probe(statusCode = 0, isSeekable = false)
+            )
+        )
+
+        // Definitive non-range 200 response while still buffering respects probe until READY
+        assertFalse(
+            computeEffectiveSeekable(
+                isOfflineFile = false,
+                isMediaSeekable = true,
+                exoPlaybackState = Player.STATE_BUFFERING,
+                linkCheckResult = probe(statusCode = 200, isSeekable = false)
             )
         )
     }
