@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.util.Rational
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -185,8 +186,13 @@ import com.example.util.LinkTestResult
 import com.example.util.NetworkRangeChecker
 import com.example.util.NetworkStatus
 import com.example.util.OkHttpMediaDataSource
+import com.example.util.ResolvedMediaKind
+import com.example.util.ResolvedStreamInfo
 import com.example.util.SharedHttpClients
+import com.example.util.StreamProgressMonitor
+import com.example.util.VideoSourceResolver
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
 
@@ -335,23 +341,63 @@ fun VideoPlayerScreen(
         offlineFileDiag?.isPlayable == true &&
         File(downloadedEntry.filePath).exists()
 
-    val effectiveUrl = when {
+    val rawCandidateUrl = when {
         isUsingOfflineFile -> Uri.fromFile(File(downloadedEntry!!.filePath)).toString()
-        else -> selectedSource.url.trim()
+        else -> VideoSourceResolver.normalizeDirectUrl(selectedSource.url)
+    }
+    val initialDetectedType = when {
+        isUsingOfflineFile -> "direct"
+        forceEmbedFallback -> "embed"
+        else -> ContentSanitizer.detectSourceType(rawCandidateUrl, selectedSource.type)
+    }
+    val needsExtensionlessResolve = !isUsingOfflineFile &&
+        initialDetectedType == "direct" &&
+        ContentSanitizer.isValidHttpUrl(rawCandidateUrl) &&
+        !VideoSourceResolver.hasExplicitMediaExtension(rawCandidateUrl)
+
+    var resolvedStreamInfo by remember(episode.id, rawCandidateUrl, bypassOfflineForEpisode) {
+        mutableStateOf<ResolvedStreamInfo?>(null)
+    }
+    var isResolvingStream by remember(episode.id, rawCandidateUrl, bypassOfflineForEpisode) {
+        mutableStateOf(needsExtensionlessResolve)
+    }
+
+    LaunchedEffect(episode.id, rawCandidateUrl, needsExtensionlessResolve) {
+        if (!needsExtensionlessResolve) {
+            isResolvingStream = false
+            resolvedStreamInfo = null
+            return@LaunchedEffect
+        }
+        isResolvingStream = true
+        val probed = withTimeoutOrNull(3_500L) {
+            VideoSourceResolver.inspectStream(rawCandidateUrl)
+        }
+        resolvedStreamInfo = probed
+        if (probed?.kind == ResolvedMediaKind.EMBED_PAGE) {
+            forceEmbedFallback = true
+        }
+        isResolvingStream = false
+    }
+
+    val effectiveUrl = when {
+        isUsingOfflineFile -> rawCandidateUrl
+        resolvedStreamInfo?.resolvedUrl?.isNotBlank() == true -> resolvedStreamInfo!!.resolvedUrl
+        else -> rawCandidateUrl
     }
     val effectiveMimeType = when {
         isUsingOfflineFile -> downloadedEntry!!.mimeType
+        resolvedStreamInfo?.mimeType?.isNotBlank() == true -> resolvedStreamInfo!!.mimeType
         else -> ContentSanitizer.detectMimeType(effectiveUrl)
     }
     val effectiveType = when {
         isUsingOfflineFile -> "direct"
-        forceEmbedFallback -> "embed"
-        else -> ContentSanitizer.detectSourceType(selectedSource.url, selectedSource.type)
+        forceEmbedFallback || resolvedStreamInfo?.kind == ResolvedMediaKind.EMBED_PAGE -> "embed"
+        else -> ContentSanitizer.detectSourceType(effectiveUrl, selectedSource.type)
     }
 
     // Check Range/206 headers well after ExoPlayer starts initial playback so startup bandwidth stays completely unobstructed
-    LaunchedEffect(effectiveUrl, effectiveType, isUsingOfflineFile) {
-        if (isUsingOfflineFile || effectiveType == "embed" || !ContentSanitizer.isValidHttpUrl(effectiveUrl)) {
+    LaunchedEffect(effectiveUrl, effectiveType, isUsingOfflineFile, isResolvingStream) {
+        if (isResolvingStream || isUsingOfflineFile || effectiveType == "embed" || !ContentSanitizer.isValidHttpUrl(effectiveUrl)) {
             linkCheckResult = null
         } else {
             delay(6000L)
@@ -429,6 +475,25 @@ fun VideoPlayerScreen(
                     Icon(Icons.Filled.Warning, contentDescription = null, tint = CrimsonError, modifier = Modifier.size(36.dp))
                     Spacer(Modifier.height(6.dp))
                     Text(strings.playbackErrorTitle, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
+                }
+            } else if (isResolvingStream) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    VideoPosterFallback(
+                        episodeThumbnailUrl = episode.thumbnailUrl,
+                        animePosterUrl = anime.posterUrl,
+                        episodeTitle = episode.title,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
+                    CircularProgressIndicator(
+                        color = SakuraPink,
+                        trackColor = StarlightWhite.copy(alpha = 0.25f),
+                        strokeWidth = 3.dp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(46.dp)
+                            .testTag("player_loading_spinner")
+                    )
                 }
             } else if (effectiveType == "embed") {
                 key(episode.id, effectiveUrl) {
@@ -1082,29 +1147,32 @@ private fun StableExoPlayerBox(
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
 
-    // Brand-new ExoPlayer per mounted (episodeId, mediaUrl, recreateNonce) instance
+    // Brand-new ExoPlayer + StreamProgressMonitor per mounted (episodeId, mediaUrl, recreateNonce) instance
     val isLowEndDevice = remember { DeviceCapabilityDetector.detect(context).isLowEndDevice }
+    val progressMonitor = remember(episodeId, mediaUrl, recreateAttempt) {
+        StreamProgressMonitor()
+    }
     val exoPlayer = remember(episodeId, mediaUrl, recreateAttempt) {
         val httpFactory = OkHttpMediaDataSource.Factory(
             callFactory = SharedHttpClients.videoClient,
-            userAgent = NetworkRangeChecker.USER_AGENT
+            userAgent = NetworkRangeChecker.USER_AGENT,
+            progressMonitor = progressMonitor
         )
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val loadControl = DefaultLoadControl.Builder()
             .setAllocator(DefaultAllocator(true, 32 * 1024))
             .setBufferDurationsMs(
-                /* minBufferMs = */ if (isLowEndDevice) 3_000 else 5_000,
+                /* minBufferMs = */ if (isLowEndDevice) 2_500 else 4_000,
                 /* maxBufferMs = */ if (isLowEndDevice) 12_000 else 18_000,
                 /* bufferForPlaybackMs = */ 100,
-                /* bufferForPlaybackAfterRebufferMs = */ 350
+                /* bufferForPlaybackAfterRebufferMs = */ 400
             )
             .setBackBuffer(0, false)
-            .setTargetBufferBytes(if (isLowEndDevice) 8 * 1024 * 1024 else 16 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val trackSelector = DefaultTrackSelector(
             context,
-            AdaptiveTrackSelection.Factory(2_000, 8_000, 10_000, 0.7f)
+            AdaptiveTrackSelection.Factory(1_500, 6_000, 10_000, 0.7f)
         ).apply {
             parameters = buildUponParameters()
                 .apply {
@@ -1140,6 +1208,10 @@ private fun StableExoPlayerBox(
     var autoplayWhenReady by remember { mutableStateOf(initialAutoPlay) }
     var retryCount by remember { mutableIntStateOf(0) }
     var internalPrepareNonce by remember { mutableIntStateOf(0) }
+    var pendingRedirectOverride by remember { mutableStateOf<ResolvedStreamInfo?>(null) }
+    var pendingRecoverError by remember { mutableStateOf<PlaybackException?>(null) }
+    var recoverErrorNonce by remember { mutableIntStateOf(0) }
+    var inspectedOnError by remember { mutableStateOf(false) }
     var firstFrameRendered by remember { mutableStateOf(false) }
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
@@ -1329,8 +1401,8 @@ private fun StableExoPlayerBox(
         }
     }
 
-    // Prepare media item on mount / internal retry
-    LaunchedEffect(episodeToken, internalPrepareNonce) {
+    // Prepare media item on mount / internal retry / stream-resolved override
+    LaunchedEffect(episodeToken, internalPrepareNonce, pendingRedirectOverride) {
         controlsVisible = true
         firstFrameRendered = false
         videoWidth = 0
@@ -1345,6 +1417,7 @@ private fun StableExoPlayerBox(
         errorCodeName = null
         errorMessage = null
         playerState = PlayerUiState.LOADING
+        progressMonitor.reset()
         pushDebugEvent("setMediaItem")
 
         if (internalPrepareNonce > 0 || exoPlayer.mediaItemCount > 0) {
@@ -1353,13 +1426,20 @@ private fun StableExoPlayerBox(
             exoPlayer.clearMediaItems()
         }
 
-        val uri = Uri.parse(mediaUrl)
+        val activeUrl = pendingRedirectOverride?.resolvedUrl?.takeIf { it.isNotBlank() } ?: mediaUrl
+        val activeMime = pendingRedirectOverride?.mimeType?.takeIf { it.isNotBlank() } ?: mimeType
+        val uri = Uri.parse(activeUrl)
         val builder = MediaItem.Builder().setUri(uri)
         when {
-            mediaUrl.lowercase().contains(".m3u8") -> builder.setMimeType(MimeTypes.APPLICATION_M3U8)
-            mimeType.isNotBlank() && isOfflineFile -> builder.setMimeType(mimeType)
+            activeUrl.lowercase().contains(".m3u8") || activeMime == MimeTypes.APPLICATION_M3U8 ->
+                builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            activeUrl.lowercase().contains(".mpd") || activeMime == MimeTypes.APPLICATION_MPD ->
+                builder.setMimeType(MimeTypes.APPLICATION_MPD)
+            activeMime.isNotBlank() && isOfflineFile ->
+                builder.setMimeType(activeMime)
         }
-        exoPlayer.setMediaItem(builder.build(), true)
+        val resumePosition = if (lastKnownPositionMs > 1000L && retryCount > 0) lastKnownPositionMs else 0L
+        exoPlayer.setMediaItem(builder.build(), resumePosition)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = autoplayWhenReady
     }
@@ -1371,38 +1451,50 @@ private fun StableExoPlayerBox(
         }
     }
 
-    // Show "Slow connection… still loading" at 6s, auto-fallback at 10s if no bytes arrive, and keep progressive slow streams alive up to 22s.
-    // Never let an informational background probe kill an active ExoPlayer session; let ExoPlayer's own pipeline decide.
+    // Monitor actual incoming bytes via StreamProgressMonitor:
+    // - Never kill an active stream while bytes are still arriving
+    // - Show "Slow connection... still loading" only when sluggish or delayed
+    // - Auto-fallback or timeout only after 25s of zero incoming bytes
     LaunchedEffect(episodeToken, playerState) {
         if (playerState == PlayerUiState.LOADING && !isOfflineFile) {
-            delay(6_000L)
-            if (playerState == PlayerUiState.LOADING && exoPlaybackState != Player.STATE_READY) {
-                isSlowLoadingNotice = true
-                pushDebugEvent("slowConnection6s")
-            }
-            delay(4_000L)
-            if (playerState == PlayerUiState.LOADING &&
-                exoPlaybackState != Player.STATE_READY &&
-                exoPlayer.bufferedPosition <= 0L &&
-                latestHasFallbackSource
-            ) {
-                val pos = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
-                if (latestOnFallbackToLowerQuality(pos, autoplayWhenReady)) {
-                    pushDebugEvent("stall10sAutoFallback")
-                    return@LaunchedEffect
+            val loadStartMs = SystemClock.elapsedRealtime()
+            var autoFallbackTried = false
+            while (playerState == PlayerUiState.LOADING) {
+                delay(1_000L)
+                if (playerState != PlayerUiState.LOADING || exoPlaybackState == Player.STATE_READY) {
+                    break
                 }
-            }
-            delay(12_000L)
-            if (playerState == PlayerUiState.LOADING &&
-                exoPlaybackState != Player.STATE_READY &&
-                exoPlayer.bufferedPosition <= 0L
-            ) {
-                val pos = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
-                if (!latestOnFallbackToLowerQuality(pos, autoplayWhenReady)) {
-                    errorCodeName = "TIMEOUT_22S"
-                    errorMessage = strings.notDirectVideoError
-                    playerState = PlayerUiState.ERROR
-                    pushDebugEvent("loadingTimeout22s")
+                val now = SystemClock.elapsedRealtime()
+                val elapsed = now - loadStartMs
+                val totalBytes = progressMonitor.snapshotTotalBytes()
+                val msSinceBytes = progressMonitor.msSinceLastBytes(now)
+                val activeFlow = totalBytes > 0L && msSinceBytes < 6_000L
+
+                if ((elapsed >= 6_000L && !activeFlow) || elapsed >= 10_000L) {
+                    isSlowLoadingNotice = true
+                    pushDebugEvent("slowConnection")
+                }
+
+                if (!autoFallbackTried && elapsed >= 12_000L && totalBytes == 0L && latestHasFallbackSource) {
+                    autoFallbackTried = true
+                    val pos = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
+                    if (latestOnFallbackToLowerQuality(pos, autoplayWhenReady)) {
+                        pushDebugEvent("stall12sAutoFallback")
+                        return@LaunchedEffect
+                    }
+                }
+
+                val streamDead = (totalBytes == 0L && elapsed >= 25_000L) ||
+                    (totalBytes > 0L && msSinceBytes >= 25_000L)
+                if (streamDead) {
+                    val pos = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
+                    if (!latestOnFallbackToLowerQuality(pos, autoplayWhenReady)) {
+                        errorCodeName = if (totalBytes == 0L) "CONNECT_TIMEOUT" else "STREAM_STALLED"
+                        errorMessage = strings.playbackErrorTitle
+                        playerState = PlayerUiState.ERROR
+                        pushDebugEvent("loadingTimeout25s")
+                    }
+                    return@LaunchedEffect
                 }
             }
         } else if (playerState != PlayerUiState.LOADING) {
@@ -1644,25 +1736,9 @@ private fun StableExoPlayerBox(
                 }
 
                 val resumeAt = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
-                if (!latestIsOfflineFile && latestOnFallbackToLowerQuality(resumeAt, autoplayWhenReady)) {
-                    pushDebugEvent("autoFallbackOnError")
-                    return
-                }
-
-                if (retryCount < 2) {
-                    retryCount += 1
-                    lastKnownPositionMs = resumeAt
-                    playerState = PlayerUiState.BUFFERING
-                    internalPrepareNonce += 1
-                } else {
-                    val res = latestLinkCheckResult
-                    errorMessage = if (res != null && !res.isValidVideo) {
-                        latestStrings.notDirectVideoError
-                    } else {
-                        error.localizedMessage?.takeIf { it.isNotBlank() } ?: latestStrings.notDirectVideoError
-                    }
-                    playerState = PlayerUiState.ERROR
-                }
+                lastKnownPositionMs = resumeAt
+                pendingRecoverError = error
+                recoverErrorNonce += 1
             }
         }
         exoPlayer.addListener(listener)
@@ -1681,14 +1757,58 @@ private fun StableExoPlayerBox(
         }
     }
 
-    LaunchedEffect(retryCount) {
-        if (retryCount in 1..3) {
-            delay(1000L shl (retryCount - 1))
-            if (exoPlayer.playbackState == Player.STATE_IDLE) {
-                exoPlayer.prepare()
-                exoPlayer.playWhenReady = autoplayWhenReady
+    LaunchedEffect(recoverErrorNonce) {
+        val error = pendingRecoverError ?: return@LaunchedEffect
+        if (recoverErrorNonce <= 0) return@LaunchedEffect
+        val resumeAt = lastKnownPositionMs.coerceAtLeast(exoPlayer.currentPosition)
+        val activeUrl = pendingRedirectOverride?.resolvedUrl?.takeIf { it.isNotBlank() } ?: mediaUrl
+
+        val needsStreamInspection = !isOfflineFile && !inspectedOnError && (
+            error.errorCode == PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+            )
+
+        if (needsStreamInspection) {
+            inspectedOnError = true
+            val probed = withTimeoutOrNull(3_500L) {
+                VideoSourceResolver.inspectStream(activeUrl)
+            }
+            if (probed != null) {
+                if (probed.kind == ResolvedMediaKind.EMBED_PAGE) {
+                    onSwitchToEmbed()
+                    return@LaunchedEffect
+                }
+                val sameUrlAndMime = probed.resolvedUrl == activeUrl && probed.mimeType == mimeType
+                if (!sameUrlAndMime) {
+                    pendingRedirectOverride = probed
+                    return@LaunchedEffect
+                }
             }
         }
+
+        if (retryCount < 2 &&
+            error.errorCode != PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE
+        ) {
+            retryCount += 1
+            playerState = PlayerUiState.BUFFERING
+            delay(800L * retryCount)
+            internalPrepareNonce += 1
+            return@LaunchedEffect
+        }
+
+        if (!isOfflineFile && onFallbackToLowerQuality(resumeAt, autoplayWhenReady)) {
+            pushDebugEvent("autoFallbackOnError")
+            return@LaunchedEffect
+        }
+
+        errorMessage = when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE -> strings.notDirectVideoError
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> strings.videoMayNotBeSupported
+            else -> strings.playbackErrorTitle
+        }
+        playerState = PlayerUiState.ERROR
     }
 
     LaunchedEffect(isSeeking) {

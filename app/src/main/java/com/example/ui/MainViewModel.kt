@@ -45,6 +45,7 @@ import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -63,6 +64,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -271,8 +275,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
-        // Hydrate cached catalog + auth state in parallel off the main thread while Splash animates smoothly
+        // Hydrate cached catalog + prewarm hero/top poster images while Splash animates smoothly
         viewModelScope.launch {
+            val splashStartMs = SystemClock.elapsedRealtime()
+            var hadCachedData = false
             runCatching {
                 coroutineScope {
                     val animeDeferred = async(Dispatchers.Default) { prefs.cachedAnimeFlow.first() }
@@ -284,26 +290,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (cachedAnime.isNotEmpty()) {
                         _animeList.value = cachedAnime
                         _isInitialCatalogLoading.value = false
+                        hadCachedData = true
                     }
                     if (cachedCats.isNotEmpty()) _categories.value = cachedCats
-                    if (cachedBans.isNotEmpty()) _banners.value = cachedBans
+                    if (cachedBans.isNotEmpty()) {
+                        _banners.value = cachedBans
+                        hadCachedData = true
+                    }
                 }
             }.onFailure { err ->
                 _fatalErrorMessage.value = err.localizedMessage
             }
             prefs.setAutoDownload(false)
+
+            // On fresh install or cleared cache, wait briefly for Firebase catalog so Splash can prewarm first screen images
+            if (!hadCachedData) {
+                withTimeoutOrNull(1000L) {
+                    _animeList.first { it.isNotEmpty() }
+                }
+            }
+
+            // Prewarm banners & top visible posters synchronously (bounded to 1200ms) before opening Home
+            withTimeoutOrNull(1200L) {
+                prewarmSplashImageBatch(_banners.value, _animeList.value)
+            }
+
+            // Ensure splash feels calm & intentional for at least 650ms total without delaying cached launches excessively
+            val elapsed = SystemClock.elapsedRealtime() - splashStartMs
+            if (elapsed < 650L) {
+                delay(650L - elapsed)
+            }
             _splashFinished.value = true
         }
 
-        // Non-blocking 550ms splash cap so first paint starts quickly while still showing splash cleanly
+        // Hard 1800ms safety cap so Splash never blocks Home even offline or on stalled networks
         viewModelScope.launch {
-            delay(550L)
+            delay(1800L)
             _splashFinished.value = true
         }
 
         // Defer secondary listeners (My List, Watch History) until after initial Home paint
         viewModelScope.launch {
-            delay(400L)
+            delay(450L)
             _postFirstPaintReady.value = true
         }
 
@@ -397,29 +425,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun collectTopPosterUrls(animeList: List<AnimeItem>, limit: Int): List<String> {
+        if (animeList.isEmpty()) return emptyList()
+        val seen = LinkedHashSet<String>(limit)
+        for (item in animeList.sortedByDescending { it.rating }.take(10)) {
+            val u = item.posterUrl.trim()
+            if (u.isNotBlank()) seen.add(u)
+            if (seen.size >= limit) return seen.toList()
+        }
+        for (item in animeList.sortedByDescending { it.createdAt }.take(12)) {
+            val u = item.posterUrl.trim()
+            if (u.isNotBlank()) seen.add(u)
+            if (seen.size >= limit) return seen.toList()
+        }
+        for (item in animeList) {
+            val u = item.posterUrl.trim()
+            if (u.isNotBlank()) seen.add(u)
+            if (seen.size >= limit) break
+        }
+        return seen.toList()
+    }
+
+    private suspend fun executePrewarmUrls(
+        urls: List<String>,
+        widthPx: Int,
+        heightPx: Int,
+        maxConcurrency: Int
+    ) {
+        if (urls.isEmpty()) return
+        val app = getApplication<Application>()
+        val loader = Coil.imageLoader(app)
+        val gate = Semaphore(maxConcurrency)
+        coroutineScope {
+            urls.mapNotNull { rawUrl ->
+                val url = rawUrl.trim()
+                if (!ContentSanitizer.isValidHttpUrl(url)) return@mapNotNull null
+                val cacheKey = "${widthPx}x${heightPx}_$url"
+                val shouldLoad = synchronized(prewarmedImageKeys) {
+                    if (prewarmedImageKeys.size >= 220) false
+                    else prewarmedImageKeys.add(cacheKey)
+                }
+                if (!shouldLoad) return@mapNotNull null
+                async(Dispatchers.IO) {
+                    gate.withPermit {
+                        val req = ImageRequest.Builder(app)
+                            .data(url)
+                            .size(widthPx, heightPx)
+                            .precision(Precision.INEXACT)
+                            .allowRgb565(true)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .build()
+                        runCatching { loader.execute(req) }
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+
+    private suspend fun prewarmSplashImageBatch(
+        banners: List<BannerItem>,
+        animeList: List<AnimeItem>
+    ) {
+        val bannerUrls = banners.take(6).mapNotNull { it.imageUrl.trim().takeIf(String::isNotBlank) }
+        val posterUrls = collectTopPosterUrls(animeList, limit = 18)
+        coroutineScope {
+            val bJob = async { executePrewarmUrls(bannerUrls, widthPx = 560, heightPx = 315, maxConcurrency = 4) }
+            val pJob = async { executePrewarmUrls(posterUrls, widthPx = 220, heightPx = 330, maxConcurrency = 4) }
+            bJob.await()
+            pJob.await()
+        }
+    }
+
     private fun prewarmBannerImages(banners: List<BannerItem>) {
         if (banners.isEmpty()) return
-        val urls = banners.take(5).mapNotNull { it.imageUrl.trim().takeIf(String::isNotBlank) }
-        enqueueImagePrewarm(urls, widthPx = 560, heightPx = 315, initialDelayMs = 600L)
+        val urls = banners.take(8).mapNotNull { it.imageUrl.trim().takeIf(String::isNotBlank) }
+        enqueueImagePrewarm(urls, widthPx = 560, heightPx = 315, initialDelayMs = 0L)
     }
 
     private fun prewarmPosterImages(animeList: List<AnimeItem>) {
         if (animeList.isEmpty()) return
-        // Prewarm only top visible-fold posters (6 trending + 6 recent = max 12) so Coil never
-        // starves active scroll decoding with dozens of queued background bitmaps.
-        val seen = LinkedHashSet<String>(12)
-        for (item in animeList.sortedByDescending { it.rating }.take(6)) {
-            val u = item.posterUrl.trim()
-            if (u.isNotBlank()) seen.add(u)
+        val topUrls = collectTopPosterUrls(animeList, limit = 40)
+        enqueueImagePrewarm(topUrls.take(20), widthPx = 220, heightPx = 330, initialDelayMs = 0L)
+        if (topUrls.size > 20) {
+            enqueueImagePrewarm(topUrls.drop(20), widthPx = 220, heightPx = 330, initialDelayMs = 600L)
         }
-        if (seen.size < 12) {
-            for (item in animeList.sortedByDescending { it.createdAt }.take(6)) {
-                val u = item.posterUrl.trim()
-                if (u.isNotBlank()) seen.add(u)
-                if (seen.size >= 12) break
-            }
-        }
-        enqueueImagePrewarm(seen.toList(), widthPx = 220, heightPx = 330, initialDelayMs = 1200L)
     }
 
     private fun enqueueImagePrewarm(
@@ -430,28 +520,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (urls.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
-            delay(initialDelayMs)
-            val app = getApplication<Application>()
-            val loader = Coil.imageLoader(app)
-            for (url in urls) {
-                if (!ContentSanitizer.isValidHttpUrl(url)) continue
-                val cacheKey = "${widthPx}x${heightPx}_$url"
-                val shouldQueue = synchronized(prewarmedImageKeys) {
-                    if (prewarmedImageKeys.size >= 160) false
-                    else prewarmedImageKeys.add(cacheKey)
-                }
-                if (!shouldQueue) continue
-                val req = ImageRequest.Builder(app)
-                    .data(url)
-                    .size(widthPx, heightPx)
-                    .precision(Precision.INEXACT)
-                    .allowRgb565(true)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .build()
-                loader.enqueue(req)
-                delay(35L)
-            }
+            if (initialDelayMs > 0L) delay(initialDelayMs)
+            executePrewarmUrls(urls, widthPx = widthPx, heightPx = heightPx, maxConcurrency = 4)
         }
     }
 

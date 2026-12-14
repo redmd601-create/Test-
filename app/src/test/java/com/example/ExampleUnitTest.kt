@@ -29,13 +29,17 @@ import com.example.ui.screens.resolveNextEpisodeAction
 import com.example.ui.screens.resolveVerifiedDownloadedIds
 import com.example.ui.screens.shouldRevealVideoSurface
 import com.example.ui.screens.shouldShowControlsDuringPlayback
+import androidx.media3.common.MimeTypes
 import com.example.util.DeviceCapabilityDetector
 import com.example.util.DownloadNotificationHelper
 import com.example.util.LinkTestResult
 import com.example.util.LiveSearchSuggestion
 import com.example.util.NetworkMonitor
 import com.example.util.OkHttpMediaDataSource
+import com.example.util.ResolvedMediaKind
 import com.example.util.SearchEngine
+import com.example.util.StreamProgressMonitor
+import com.example.util.VideoSourceResolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -532,6 +536,103 @@ class ExampleUnitTest {
         // Video & image links must remain strictly HTTP/HTTPS
         assertFalse(ContentSanitizer.isValidHttpUrl("data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAv"))
         assertTrue(ContentSanitizer.isValidHttpUrl("https://cdn.example.com/ep1.mp4"))
+    }
+
+    @Test
+    fun videoSourceResolverNormalizesHostUrlsAndExtractsOrigin() {
+        assertEquals(
+            "https://pixeldrain.com/api/file/abcXYZ12",
+            VideoSourceResolver.normalizeDirectUrl("https://pixeldrain.com/u/abcXYZ12")
+        )
+        assertEquals(
+            "https://www.dropbox.com/s/12345/video.mp4?raw=1",
+            VideoSourceResolver.normalizeDirectUrl("https://www.dropbox.com/s/12345/video.mp4?dl=0")
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/user/repo/main/ep1.mp4",
+            VideoSourceResolver.normalizeDirectUrl("https://github.com/user/repo/blob/main/ep1.mp4")
+        )
+        assertEquals(
+            "https://video.examplecdn.com:8443/",
+            VideoSourceResolver.originForUrl("https://video.examplecdn.com:8443/stream/42?token=abc")
+        )
+        assertTrue(VideoSourceResolver.hasExplicitMediaExtension("https://cdn.example.com/v/ep1.mp4?t=1"))
+        assertFalse(VideoSourceResolver.hasExplicitMediaExtension("https://cdn.example.com/watch/12345"))
+    }
+
+    @Test
+    fun videoSourceResolverClassifiesExtensionlessStreamsFromHeadersAndMagicBytes() {
+        val hlsSample = "#EXTM3U\n#EXT-X-VERSION:3\n".toByteArray(Charsets.UTF_8)
+        val hlsResolved = VideoSourceResolver.classifySample(
+            originalUrl = "https://cdn.example.com/stream/999",
+            finalUrl = "https://edge1.example.com/play/999",
+            contentTypeHeader = "application/octet-stream",
+            sampleBytes = hlsSample,
+            sampleLength = hlsSample.size,
+            statusCode = 200
+        )
+        assertEquals(ResolvedMediaKind.HLS, hlsResolved.kind)
+        assertEquals(MimeTypes.APPLICATION_M3U8, hlsResolved.mimeType)
+
+        val mp4Sample = byteArrayOf(0x00, 0x00, 0x00, 0x20, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(), 'i'.code.toByte(), 's'.code.toByte())
+        val mp4Resolved = VideoSourceResolver.classifySample(
+            originalUrl = "https://cdn.example.com/file/1",
+            finalUrl = "https://cdn.example.com/file/1",
+            contentTypeHeader = "",
+            sampleBytes = mp4Sample,
+            sampleLength = mp4Sample.size,
+            statusCode = 200
+        )
+        assertEquals(ResolvedMediaKind.DIRECT_PROGRESSIVE, mp4Resolved.kind)
+        assertEquals(MimeTypes.VIDEO_MP4, mp4Resolved.mimeType)
+
+        val ebmlSample = byteArrayOf(0x1A.toByte(), 0x45.toByte(), 0xDF.toByte(), 0xA3.toByte(), 0x9F.toByte())
+        val mkvResolved = VideoSourceResolver.classifySample(
+            originalUrl = "https://cdn.example.com/file/2",
+            finalUrl = "https://cdn.example.com/file/2",
+            contentTypeHeader = "application/octet-stream",
+            sampleBytes = ebmlSample,
+            sampleLength = ebmlSample.size,
+            statusCode = 200
+        )
+        assertEquals(ResolvedMediaKind.DIRECT_PROGRESSIVE, mkvResolved.kind)
+        assertEquals(MimeTypes.VIDEO_MATROSKA, mkvResolved.mimeType)
+
+        val htmlEmbed = "<!DOCTYPE html><html><body><iframe src='https://player.host/e/1'></iframe></body></html>".toByteArray()
+        val embedResolved = VideoSourceResolver.classifySample(
+            originalUrl = "https://cdn.example.com/view/1",
+            finalUrl = "https://cdn.example.com/view/1",
+            contentTypeHeader = "text/html; charset=utf-8",
+            sampleBytes = htmlEmbed,
+            sampleLength = htmlEmbed.size,
+            statusCode = 200
+        )
+        assertEquals(ResolvedMediaKind.EMBED_PAGE, embedResolved.kind)
+
+        val htmlWithVideoSrc = "<html><video src=\"https://media.host/v/ep1.mp4?s=1\"></video></html>".toByteArray()
+        val extractedResolved = VideoSourceResolver.classifySample(
+            originalUrl = "https://cdn.example.com/view/2",
+            finalUrl = "https://cdn.example.com/view/2",
+            contentTypeHeader = "text/html",
+            sampleBytes = htmlWithVideoSrc,
+            sampleLength = htmlWithVideoSrc.size,
+            statusCode = 200
+        )
+        assertEquals(ResolvedMediaKind.DIRECT_PROGRESSIVE, extractedResolved.kind)
+        assertEquals("https://media.host/v/ep1.mp4?s=1", extractedResolved.resolvedUrl)
+    }
+
+    @Test
+    fun streamProgressMonitorTracksIncomingBytesAndIdleTime() {
+        val monitor = StreamProgressMonitor()
+        monitor.reset(nowElapsedMs = 1_000L)
+        assertEquals(0L, monitor.snapshotTotalBytes())
+        assertEquals(500L, monitor.msSinceLastBytes(nowElapsedMs = 1_500L))
+
+        monitor.recordBytes(4096, nowElapsedMs = 2_000L)
+        monitor.recordBytes(2048, nowElapsedMs = 2_300L)
+        assertEquals(6144L, monitor.snapshotTotalBytes())
+        assertEquals(700L, monitor.msSinceLastBytes(nowElapsedMs = 3_000L))
     }
 }
 

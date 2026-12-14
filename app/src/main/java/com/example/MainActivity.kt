@@ -99,9 +99,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.Coil
-import coil.ImageLoader
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
 import com.example.i18n.AppStrings
 import com.example.model.AnimeItem
 import com.example.model.ContentSanitizer
@@ -137,7 +134,6 @@ import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
 import com.example.util.DownloadNotificationHelper
 import com.example.util.NetworkStatus
-import com.example.util.SharedHttpClients
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -185,28 +181,6 @@ class MainActivity : ComponentActivity() {
             } else {
                 previousHandler?.uncaughtException(thread, throwable)
             }
-        }
-
-        val isLowEnd = viewModel.deviceCapability.isLowEndDevice
-        Coil.setImageLoader {
-            ImageLoader.Builder(applicationContext)
-                .okHttpClient(SharedHttpClients.imageClient)
-                .allowRgb565(true)
-                .crossfade(false)
-                .respectCacheHeaders(false)
-                .bitmapFactoryMaxParallelism(if (isLowEnd) 3 else 4)
-                .memoryCache {
-                    MemoryCache.Builder(applicationContext)
-                        .maxSizePercent(if (isLowEnd) 0.22 else 0.28)
-                        .build()
-                }
-                .diskCache {
-                    DiskCache.Builder()
-                        .directory(applicationContext.cacheDir.resolve("image_cache"))
-                        .maxSizeBytes(if (isLowEnd) 80L * 1024 * 1024 else 150L * 1024 * 1024)
-                        .build()
-                }
-                .build()
         }
 
         setContent {

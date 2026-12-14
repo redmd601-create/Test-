@@ -3,6 +3,7 @@ package com.example.util
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.Dns
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import java.net.Inet4Address
@@ -32,14 +33,14 @@ object Ipv4FirstDns : Dns {
 
 /**
  * Shared OkHttp client pools with IPv4-first DNS and dedicated dispatchers:
- * - [videoClient] and [downloadClient] force HTTP/1.1 without disk cache (.cache(null))
- *   to avoid HTTP/2 flow-control window stalls on video CDNs and ensure streamed video
- *   never accumulates in app cache folders.
- * - [imageClient] enables HTTP/2 + HTTP/1.1 for rapid concurrent poster/banner loading.
+ * - [videoClient] and [downloadClient] disable disk cache (.cache(null)) so streamed video
+ *   never accumulates in app cache folders, while supporting HTTP/2 + HTTP/1.1 negotiation
+ *   and slow-network-safe timeouts.
+ * - [imageClient] adds standard Browser User-Agent + Accept headers so CDNs never reject posters with 403.
  * - [probeClient] runs on an isolated dispatcher so link checks never block video streams.
  */
 object SharedHttpClients {
-    private val mediaConnectionPool = ConnectionPool(16, 5, TimeUnit.MINUTES)
+    private val mediaConnectionPool = ConnectionPool(16, 4, TimeUnit.MINUTES)
     private val imageConnectionPool = ConnectionPool(16, 5, TimeUnit.MINUTES)
 
     private val videoDispatcher = Dispatcher().apply {
@@ -55,16 +56,28 @@ object SharedHttpClients {
         maxRequestsPerHost = 2
     }
 
+    private val browserImageHeaderInterceptor = Interceptor { chain ->
+        val orig = chain.request()
+        val builder = orig.newBuilder()
+        if (orig.header("User-Agent") == null) {
+            builder.header("User-Agent", NetworkRangeChecker.USER_AGENT)
+        }
+        if (orig.header("Accept") == null) {
+            builder.header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8")
+        }
+        chain.proceed(builder.build())
+    }
+
     val videoClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dispatcher(videoDispatcher)
             .connectionPool(mediaConnectionPool)
             .dns(Ipv4FirstDns)
-            .protocols(listOf(Protocol.HTTP_1_1))
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .cache(null)
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .writeTimeout(12, TimeUnit.SECONDS)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
@@ -73,8 +86,8 @@ object SharedHttpClients {
 
     val downloadClient: OkHttpClient by lazy {
         videoClient.newBuilder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
             .cache(null)
             .build()
     }
@@ -84,9 +97,10 @@ object SharedHttpClients {
             .dispatcher(imageDispatcher)
             .connectionPool(imageConnectionPool)
             .dns(Ipv4FirstDns)
+            .addInterceptor(browserImageHeaderInterceptor)
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
@@ -98,10 +112,10 @@ object SharedHttpClients {
             .dispatcher(probeDispatcher)
             .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
             .dns(Ipv4FirstDns)
-            .protocols(listOf(Protocol.HTTP_1_1))
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .cache(null)
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(false)

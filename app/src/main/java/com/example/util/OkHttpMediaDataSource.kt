@@ -26,6 +26,7 @@ import java.io.InterruptedIOException
 class OkHttpMediaDataSource private constructor(
     private val callFactory: Call.Factory,
     private val userAgent: String,
+    private val progressMonitor: StreamProgressMonitor?,
     private val defaultRequestProperties: HttpDataSource.RequestProperties?
 ) : BaseDataSource(true), HttpDataSource {
 
@@ -44,11 +45,17 @@ class OkHttpMediaDataSource private constructor(
 
     class Factory(
         private val callFactory: Call.Factory,
-        private val userAgent: String = NetworkRangeChecker.USER_AGENT
+        private val userAgent: String = NetworkRangeChecker.USER_AGENT,
+        private val progressMonitor: StreamProgressMonitor? = null
     ) : HttpDataSource.BaseFactory() {
         override fun createDataSourceInternal(
             defaultRequestProperties: HttpDataSource.RequestProperties
-        ): HttpDataSource = OkHttpMediaDataSource(callFactory, userAgent, defaultRequestProperties)
+        ): HttpDataSource = OkHttpMediaDataSource(
+            callFactory = callFactory,
+            userAgent = userAgent,
+            progressMonitor = progressMonitor,
+            defaultRequestProperties = defaultRequestProperties
+        )
     }
 
     override fun getUri(): Uri? = response?.request?.url?.toString()?.let(Uri::parse) ?: dataSpec?.uri
@@ -76,19 +83,19 @@ class OkHttpMediaDataSource private constructor(
         bytesSkipped = 0L
         transferInitializing(dataSpec)
 
-        val request = buildRequest(dataSpec)
-        val call = callFactory.newCall(request)
-        activeCall = call
+        val initialRequest = buildRequest(dataSpec, includeRangeHeader = true)
+        var executedResponse = executeCall(initialRequest, dataSpec)
 
-        val executedResponse: Response = try {
-            call.execute()
-        } catch (e: IOException) {
-            activeCall = null
-            throw HttpDataSource.HttpDataSourceException.createForIOException(
-                e,
-                dataSpec,
-                HttpDataSource.HttpDataSourceException.TYPE_OPEN
-            )
+        // Many file hosts / CDNs reject explicit "Range: bytes=0-" on initial GET (403/405/416/501);
+        // retry once cleanly without Range when starting from byte 0.
+        if (!executedResponse.isSuccessful &&
+            dataSpec.position == 0L &&
+            initialRequest.header("Range") != null &&
+            executedResponse.code in RANGE_RETRY_CODES
+        ) {
+            runCatching { executedResponse.close() }
+            val fallbackRequest = buildRequest(dataSpec, includeRangeHeader = false)
+            executedResponse = executeCall(fallbackRequest, dataSpec)
         }
 
         response = executedResponse
@@ -130,10 +137,11 @@ class OkHttpMediaDataSource private constructor(
             .substringBefore(';')
             .trim()
             .lowercase()
-        val uriLower = dataSpec.uri.toString().lowercase()
-        val isExpectedMedia = !isHtmlOrDocResponse(contentType, uriLower)
+        val finalUrlLower = executedResponse.request.url.toString().lowercase()
+        val origUrlLower = dataSpec.uri.toString().lowercase()
+        val isExpectedMedia = !isHtmlOrDocResponse(contentType, finalUrlLower) &&
+            !isHtmlOrDocResponse(contentType, origUrlLower)
         if (!isExpectedMedia) {
-            val headers = executedResponse.headers.toMultimap()
             closeConnectionQuietly()
             throw HttpDataSource.InvalidContentTypeException(contentType, dataSpec)
         }
@@ -159,6 +167,21 @@ class OkHttpMediaDataSource private constructor(
         opened = true
         transferStarted(dataSpec)
         return bytesToRead
+    }
+
+    private fun executeCall(request: Request, dataSpec: DataSpec): Response {
+        val call = callFactory.newCall(request)
+        activeCall = call
+        return try {
+            call.execute()
+        } catch (e: IOException) {
+            activeCall = null
+            throw HttpDataSource.HttpDataSourceException.createForIOException(
+                e,
+                dataSpec,
+                HttpDataSource.HttpDataSourceException.TYPE_OPEN
+            )
+        }
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -187,8 +210,9 @@ class OkHttpMediaDataSource private constructor(
         dataSpec = null
     }
 
-    private fun buildRequest(dataSpec: DataSpec): Request {
-        val builder = Request.Builder().url(dataSpec.uri.toString())
+    private fun buildRequest(dataSpec: DataSpec, includeRangeHeader: Boolean): Request {
+        val urlString = dataSpec.uri.toString()
+        val builder = Request.Builder().url(urlString)
 
         val headers = LinkedHashMap<String, String>()
         defaultRequestProperties?.snapshot?.let { headers.putAll(it) }
@@ -196,22 +220,35 @@ class OkHttpMediaDataSource private constructor(
         headers.putAll(dataSpec.httpRequestHeaders)
 
         var hasUserAgent = false
+        var hasReferer = false
+        var hasAccept = false
         for ((k, v) in headers) {
             if (k.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
+            if (k.equals("Referer", ignoreCase = true)) hasReferer = true
+            if (k.equals("Accept", ignoreCase = true)) hasAccept = true
             builder.header(k, v)
         }
         if (!hasUserAgent) {
             builder.header("User-Agent", userAgent)
         }
-        builder.header("Accept", "*/*")
+        if (!hasAccept) {
+            builder.header("Accept", "*/*")
+        }
+        if (!hasReferer) {
+            VideoSourceResolver.originForUrl(urlString)?.let { origin ->
+                builder.header("Referer", origin)
+            }
+        }
 
         if (!dataSpec.isFlagSet(DataSpec.FLAG_ALLOW_GZIP)) {
             builder.header("Accept-Encoding", "identity")
         }
 
-        val rangeHeader = HttpUtil.buildRangeRequestHeader(dataSpec.position, dataSpec.length)
-        if (rangeHeader != null) {
-            builder.header("Range", rangeHeader)
+        if (includeRangeHeader) {
+            val rangeHeader = HttpUtil.buildRangeRequestHeader(dataSpec.position, dataSpec.length)
+            if (rangeHeader != null) {
+                builder.header("Range", rangeHeader)
+            }
         }
 
         val httpBody = dataSpec.httpBody
@@ -235,7 +272,7 @@ class OkHttpMediaDataSource private constructor(
         val stream = responseByteStream ?: throw IOException("Stream closed while skipping")
         val skipBuf = ByteArray(16 * 1024)
         while (bytesSkipped < bytesToSkip) {
-            if (Thread.currentThread().isInterrupted) {
+            if (Thread.currentThread().isInterrupted || activeCall?.isCanceled() == true) {
                 throw InterruptedIOException()
             }
             val remaining = bytesToSkip - bytesSkipped
@@ -246,6 +283,7 @@ class OkHttpMediaDataSource private constructor(
             }
             bytesSkipped += read
             bytesTransferred(read)
+            progressMonitor?.recordBytes(read)
         }
     }
 
@@ -264,6 +302,7 @@ class OkHttpMediaDataSource private constructor(
         }
         bytesRead += read
         bytesTransferred(read)
+        progressMonitor?.recordBytes(read)
         return read
     }
 
@@ -277,7 +316,8 @@ class OkHttpMediaDataSource private constructor(
     }
 
     companion object {
-        private const val MAX_NON_RANGE_SKIP_BYTES = 8L * 1024L * 1024L
+        private const val MAX_NON_RANGE_SKIP_BYTES = 32L * 1024L * 1024L
+        private val RANGE_RETRY_CODES = setOf(403, 405, 416, 501)
 
         internal fun isHtmlOrDocResponse(contentType: String, uriLower: String): Boolean {
             if (uriLower.contains(".m3u8") || uriLower.contains(".mpd")) return false

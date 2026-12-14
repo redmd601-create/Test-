@@ -432,14 +432,15 @@ fun GalaxyAsyncImage(
     targetWidthPx: Int = 360,
     targetHeightPx: Int = 540
 ) {
-    if (url.isBlank()) {
+    val cleanUrl = url.trim()
+    if (cleanUrl.isBlank()) {
         Box(modifier = modifier.background(GalaxySurfaceVariant))
         return
     }
     val context = LocalContext.current
-    val request = remember(url, targetWidthPx, targetHeightPx) {
+    val request = remember(cleanUrl, targetWidthPx, targetHeightPx) {
         ImageRequest.Builder(context)
-            .data(url)
+            .data(cleanUrl)
             .size(targetWidthPx, targetHeightPx)
             .precision(Precision.INEXACT)
             .allowRgb565(true)
