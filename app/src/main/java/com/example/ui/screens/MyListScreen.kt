@@ -75,7 +75,6 @@ fun MyListScreen(
                     PosterCard(
                         anime = anime,
                         cardHeight = null,
-                        isNew = newAnimeIds.contains(anime.id),
                         newBadgeText = strings.newBadge,
                         onAnimeClick = onOpenAnime,
                         modifier = Modifier.fillMaxWidth()

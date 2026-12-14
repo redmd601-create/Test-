@@ -367,7 +367,6 @@ fun HomeScreen(
                                             PosterCard(
                                                 anime = anime,
                                                 newBadgeText = strings.newBadge,
-                                                isNew = newAnimeIds.contains(anime.id),
                                                 onAnimeClick = onOpenAnime
                                             )
                                         }
@@ -790,7 +789,6 @@ private fun AnimeHorizontalSection(
                 PosterCard(
                     anime = anime,
                     newBadgeText = newBadgeText,
-                    isNew = newAnimeIds.contains(anime.id),
                     onAnimeClick = onOpenAnime
                 )
             }

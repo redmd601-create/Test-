@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,33 +25,28 @@ class NetworkMonitor(context: Context) {
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
     private val probeClient = OkHttpClient.Builder()
-        .connectTimeout(2500, TimeUnit.MILLISECONDS)
-        .readTimeout(2500, TimeUnit.MILLISECONDS)
+        .connectTimeout(5000, TimeUnit.MILLISECONDS)
+        .readTimeout(5000, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .build()
 
     @Volatile
-    private var reachabilityConfirmed: Boolean = true
+    private var observedSlowConnection: Boolean = false
 
     private val _status = MutableStateFlow(readCurrentStatus())
     val status: StateFlow<NetworkStatus> = _status.asStateFlow()
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            reachabilityConfirmed = true
+            observedSlowConnection = false
             _status.value = readCurrentStatus()
         }
 
         override fun onLost(network: Network) {
-            reachabilityConfirmed = false
-            _status.value = readCurrentStatus()
+            _status.value = readCurrentStatus(lostNetwork = network)
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            val hasNet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            if (hasNet && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                reachabilityConfirmed = true
-            }
             _status.value = readCurrentStatus()
         }
     }
@@ -62,31 +58,31 @@ class NetworkMonitor(context: Context) {
     }
 
     fun refresh() {
-        val osOnline = readOsHasInternet()
-        if (osOnline && !reachabilityConfirmed) {
-            reachabilityConfirmed = true
-        }
+        observedSlowConnection = false
         _status.value = readCurrentStatus()
     }
 
     fun reportReachabilityResult(isReachable: Boolean) {
-        reachabilityConfirmed = isReachable
+        // Keep online when OS reports active internet so slow connections never falsely lock online episodes.
+        observedSlowConnection = !isReachable
         _status.value = readCurrentStatus()
     }
 
     /**
-     * Lightweight HEAD/Range probe against the stream host or Firebase to verify real reachability
-     * when OS network state claims connected or when playback/refresh stalls.
+     * Checks stream host latency without ever flagging active slow mobile/Wi-Fi networks as "offline".
+     * Only a missing OS internet capability marks isOnline = false.
      */
     suspend fun probeReachability(targetUrl: String): Boolean = withContext(Dispatchers.IO) {
-        if (!readOsHasInternet()) {
-            reportReachabilityResult(false)
+        val osHasInternet = readOsHasInternet()
+        if (!osHasInternet) {
+            _status.value = NetworkStatus(isOnline = false, isWifi = false, isSlowConnection = true)
             return@withContext false
         }
         val probeUrl = targetUrl.trim().takeIf {
             it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
         } ?: DEFAULT_REACHABILITY_URL
 
+        val startedMs = SystemClock.elapsedRealtime()
         val reachable = runCatching {
             val headReq = Request.Builder()
                 .url(probeUrl)
@@ -94,7 +90,7 @@ class NetworkMonitor(context: Context) {
                 .header("User-Agent", NetworkRangeChecker.USER_AGENT)
                 .build()
             probeClient.newCall(headReq).execute().use { resp ->
-                if (resp.code in 200..499) true else false
+                resp.code in 200..499
             }
         }.getOrElse {
             runCatching {
@@ -109,8 +105,10 @@ class NetworkMonitor(context: Context) {
                 }
             }.getOrDefault(false)
         }
-        reportReachabilityResult(reachable)
-        reachable
+        val elapsedMs = SystemClock.elapsedRealtime() - startedMs
+        observedSlowConnection = !reachable || elapsedMs >= 1800L
+        _status.value = readCurrentStatus()
+        osHasInternet
     }
 
     private fun readOsHasInternet(): Boolean {
@@ -119,19 +117,21 @@ class NetworkMonitor(context: Context) {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    private fun readCurrentStatus(): NetworkStatus {
+    private fun readCurrentStatus(lostNetwork: Network? = null): NetworkStatus {
         val active = connectivityManager.activeNetwork
-            ?: return NetworkStatus(isOnline = false, isWifi = false, isSlowConnection = true)
+        if (active == null || active == lostNetwork) {
+            return NetworkStatus(isOnline = false, isWifi = false, isSlowConnection = true)
+        }
         val caps = connectivityManager.getNetworkCapabilities(active)
             ?: return NetworkStatus(isOnline = false, isWifi = false, isSlowConnection = true)
         val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         val isWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-        val isSlow = !isWifi && caps.linkDownstreamBandwidthKbps in 1..1800
-        return NetworkStatus(
-            isOnline = hasInternet && reachabilityConfirmed,
+        return computeNetworkStatus(
+            hasInternetCapability = hasInternet,
             isWifi = isWifi,
-            isSlowConnection = isSlow
+            downstreamBandwidthKbps = caps.linkDownstreamBandwidthKbps,
+            observedSlow = observedSlowConnection
         )
     }
 
@@ -141,5 +141,21 @@ class NetworkMonitor(context: Context) {
 
     companion object {
         private const val DEFAULT_REACHABILITY_URL = "https://anime-galaxy-network-default-rtdb.firebaseio.com/.json?shallow=true"
+
+        fun computeNetworkStatus(
+            hasInternetCapability: Boolean,
+            isWifi: Boolean,
+            downstreamBandwidthKbps: Int,
+            observedSlow: Boolean = false
+        ): NetworkStatus {
+            val isSlow = !hasInternetCapability ||
+                (!isWifi && downstreamBandwidthKbps in 1..2500) ||
+                observedSlow
+            return NetworkStatus(
+                isOnline = hasInternetCapability,
+                isWifi = isWifi,
+                isSlowConnection = isSlow
+            )
+        }
     }
 }

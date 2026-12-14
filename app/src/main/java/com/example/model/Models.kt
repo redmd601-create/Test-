@@ -50,6 +50,7 @@ data class AnimeItem(
     val genres: List<String> = emptyList(),
     val categoryIds: List<String> = emptyList(),
     val type: String = "anime",
+    val badgeTag: String = "",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val seasons: List<Season> = emptyList()
@@ -279,6 +280,25 @@ object ContentSanitizer {
             mimeType.contains("matroska") || lowerUrl.endsWith(".mkv") -> "mkv"
             mimeType.contains("quicktime") || lowerUrl.endsWith(".mov") -> "mov"
             else -> "mp4"
+        }
+    }
+
+    const val MAX_BADGE_LENGTH = 16
+
+    fun sanitizeBadgeTag(raw: String): String {
+        return sanitizeText(raw)
+            .replace("\n", " ")
+            .replace("\t", " ")
+            .trim()
+            .take(MAX_BADGE_LENGTH)
+    }
+
+    fun resolvePosterBadgeText(badgeTag: String, localizedNewLabel: String): String {
+        val clean = sanitizeBadgeTag(badgeTag)
+        return when {
+            clean.isBlank() -> ""
+            clean.equals("NEW", ignoreCase = true) -> localizedNewLabel
+            else -> clean
         }
     }
 

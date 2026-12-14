@@ -4,6 +4,8 @@ import android.media.MediaMetadataRetriever
 import com.example.model.ContentSanitizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -22,12 +24,21 @@ data class LinkTestResult(
 
 object NetworkRangeChecker {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .dispatcher(Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 10
+        })
+        .connectionPool(ConnectionPool(8, 3, TimeUnit.MINUTES))
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
-    suspend fun checkLink(url: String, explicitType: String? = null): LinkTestResult =
+    suspend fun checkLink(
+        url: String,
+        explicitType: String? = null,
+        fetchDuration: Boolean = true
+    ): LinkTestResult =
         withContext(Dispatchers.IO) {
             val clean = url.trim()
             val detectedType = ContentSanitizer.detectSourceType(clean, explicitType)
@@ -86,7 +97,7 @@ object NetworkRangeChecker {
                             lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".mkv") || lower.endsWith(".mov")
                         ) && !contentType.contains("text/html") && !contentType.contains("application/json")
 
-                    val durationSec = if (!isHls && isValidVideo) {
+                    val durationSec = if (fetchDuration && !isHls && isValidVideo) {
                         runCatching {
                             val mmr = MediaMetadataRetriever()
                             mmr.setDataSource(clean, mapOf("User-Agent" to USER_AGENT))

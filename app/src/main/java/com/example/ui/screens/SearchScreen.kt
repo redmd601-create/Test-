@@ -313,7 +313,6 @@ fun SearchScreen(
                                     PosterCard(
                                         anime = anime,
                                         newBadgeText = strings.newBadge,
-                                        isNew = newAnimeIds.contains(anime.id),
                                         cardWidth = 108.dp,
                                         cardHeight = 162.dp,
                                         onAnimeClick = {

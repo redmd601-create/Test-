@@ -28,14 +28,19 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +84,7 @@ fun DownloadsScreen(
     val totalBytes = remember(downloadedEpisodes) {
         downloadedEpisodes.sumOf { it.fileSizeBytes }
     }
+    var pendingDeleteDownload by remember { mutableStateOf<DownloadedEpisode?>(null) }
 
     Column(
         modifier = Modifier.fillMaxSize()
@@ -302,7 +308,7 @@ fun DownloadsScreen(
                                 Icon(Icons.Filled.PlayArrow, contentDescription = strings.play, tint = NeonPurple)
                             }
                             IconButton(
-                                onClick = { onDeleteDownloaded(dl) },
+                                onClick = { pendingDeleteDownload = dl },
                                 modifier = Modifier.testTag("download_delete_${dl.episodeId}")
                             ) {
                                 Icon(Icons.Filled.Delete, contentDescription = strings.delete, tint = CrimsonError)
@@ -312,6 +318,39 @@ fun DownloadsScreen(
                 }
             }
         }
+    }
+
+    pendingDeleteDownload?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteDownload = null },
+            containerColor = GalaxySurface,
+            title = { Text(strings.confirmDeleteDownloadTitle, color = StarlightWhite) },
+            text = {
+                Text(
+                    text = "${target.animeTitle} • ${target.episodeTitle}\n\n${strings.confirmDeleteDownloadMessage}",
+                    color = LavenderMuted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteDownload = null
+                        onDeleteDownloaded(target)
+                    },
+                    modifier = Modifier.testTag("confirm_delete_download_button")
+                ) {
+                    Text(strings.delete, color = CrimsonError)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDeleteDownload = null },
+                    modifier = Modifier.testTag("cancel_delete_download_button")
+                ) {
+                    Text(strings.cancel, color = LavenderMuted)
+                }
+            }
+        )
     }
 }
 

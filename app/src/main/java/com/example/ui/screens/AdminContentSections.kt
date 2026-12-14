@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -139,8 +140,9 @@ fun AdminAnimeSection(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(anime.title, style = MaterialTheme.typography.titleSmall, color = StarlightWhite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val badgePreview = anime.badgeTag.takeIf { it.isNotBlank() }?.let { " • [$it]" }.orEmpty()
                             Text(
-                                text = "${anime.type.uppercase()} • ★ ${anime.rating} • ${anime.year} • ${anime.status}",
+                                text = "${anime.type.uppercase()} • ★ ${anime.rating} • ${anime.year} • ${anime.status}$badgePreview",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SakuraPink
                             )
@@ -201,6 +203,7 @@ private fun AnimeEditorDialog(
     var yearText by remember { mutableStateOf(initial.year.toString()) }
     var status by remember { mutableStateOf(initial.status.ifBlank { "Ongoing" }) }
     var type by remember { mutableStateOf(initial.type.ifBlank { "anime" }) }
+    var badgeTag by remember { mutableStateOf(initial.badgeTag) }
 
     val hadLegacyInvalidGenres = remember(initial.id) {
         ContentSanitizer.hasInvalidLegacyGenres(initial.genres)
@@ -438,6 +441,49 @@ private fun AnimeEditorDialog(
                         )
                     }
                 }
+                Text(strings.badgeLabel, style = MaterialTheme.typography.labelLarge, color = SakuraPink)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("", "NEW", "POPULAR", "TRENDING", "HOT", "TOP").forEach { preset ->
+                        val selected = if (preset.isEmpty()) {
+                            badgeTag.isBlank()
+                        } else {
+                            badgeTag.equals(preset, ignoreCase = true)
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = { badgeTag = preset },
+                            label = { Text(if (preset.isEmpty()) strings.badgeNone else preset) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NeonMagenta,
+                                selectedLabelColor = StarlightWhite,
+                                containerColor = GalaxySurfaceVariant,
+                                labelColor = LavenderMuted
+                            )
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = badgeTag,
+                    onValueChange = { typed ->
+                        badgeTag = typed.replace("\n", "").take(ContentSanitizer.MAX_BADGE_LENGTH)
+                    },
+                    label = { Text(strings.badgeCustomHint) },
+                    trailingIcon = {
+                        if (badgeTag.isNotBlank()) {
+                            IconButton(onClick = { badgeTag = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = strings.clear, tint = LavenderMuted)
+                            }
+                        }
+                    },
+                    colors = adminFieldColors(),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_anime_badge_input")
+                )
                 if (categories.isNotEmpty()) {
                     Text(strings.categories, style = MaterialTheme.typography.labelLarge, color = SakuraPink)
                     categories.forEach { cat ->
@@ -483,7 +529,8 @@ private fun AnimeEditorDialog(
                         status = status,
                         genres = genreTags.toList(),
                         categoryIds = selectedCatIds.toList(),
-                        type = type
+                        type = type,
+                        badgeTag = ContentSanitizer.sanitizeBadgeTag(badgeTag)
                     )
                 )
             }) { Text(strings.save, color = NeonMagenta) }

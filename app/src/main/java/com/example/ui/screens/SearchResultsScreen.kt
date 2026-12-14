@@ -276,7 +276,6 @@ fun SearchResultsScreen(
                     PosterCard(
                         anime = anime,
                         cardHeight = null,
-                        isNew = newAnimeIds.contains(anime.id),
                         newBadgeText = strings.newBadge,
                         onAnimeClick = onOpenItem,
                         modifier = Modifier.fillMaxWidth()

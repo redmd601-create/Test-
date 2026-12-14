@@ -232,6 +232,7 @@ class PreferencesRepository(private val context: Context) {
                     put("genres", JSONArray(a.genres))
                     put("categoryIds", JSONArray(a.categoryIds))
                     put("type", a.type)
+                    put("badgeTag", a.badgeTag)
                     put("createdAt", a.createdAt)
                     put("updatedAt", a.updatedAt)
                     put("seasons", JSONArray().apply {
@@ -271,6 +272,7 @@ class PreferencesRepository(private val context: Context) {
                             genres = List(gArr.length()) { idx -> gArr.getString(idx) },
                             categoryIds = List(cArr.length()) { idx -> cArr.getString(idx) },
                             type = o.optString("type", "anime"),
+                            badgeTag = o.optString("badgeTag", ""),
                             createdAt = o.optLong("createdAt", 0L),
                             updatedAt = o.optLong("updatedAt", 0L),
                             seasons = List(sArr.length()) { idx ->

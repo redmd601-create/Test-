@@ -434,6 +434,16 @@ class FirebaseService(context: Context) {
         return setNode("userData/$uid/history/${item.episodeId}", payload)
     }
 
+    suspend fun removeWatchHistoryItem(uid: String, episodeId: String): Result<Unit> {
+        if (uid.isBlank() || episodeId.isBlank()) return Result.success(Unit)
+        return removeNode("userData/$uid/history/$episodeId")
+    }
+
+    suspend fun clearWatchHistory(uid: String): Result<Unit> {
+        if (uid.isBlank()) return Result.success(Unit)
+        return removeNode("userData/$uid/history")
+    }
+
     suspend fun submitBrokenLinkReport(report: BrokenLinkReport): Result<Unit> {
         val ref = db.getReference("reports").push()
         val payload = mapOf(
@@ -629,6 +639,7 @@ class FirebaseService(context: Context) {
             "genres" to ContentSanitizer.sanitizeGenresList(anime.genres),
             "categoryIds" to anime.categoryIds,
             "type" to anime.type,
+            "badgeTag" to ContentSanitizer.sanitizeBadgeTag(anime.badgeTag),
             "createdAt" to (if (anime.createdAt > 0L) anime.createdAt else now),
             "updatedAt" to now,
             "seasons" to seasonsMap
@@ -815,6 +826,7 @@ class FirebaseService(context: Context) {
             genres = genres,
             categoryIds = categoryIds,
             type = child("type").getValue(String::class.java) ?: "anime",
+            badgeTag = child("badgeTag").getValue(String::class.java).orEmpty(),
             createdAt = child("createdAt").getValue(Long::class.java) ?: 0L,
             updatedAt = child("updatedAt").getValue(Long::class.java) ?: 0L,
             seasons = seasons

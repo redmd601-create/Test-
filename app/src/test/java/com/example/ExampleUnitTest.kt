@@ -21,6 +21,7 @@ import com.example.ui.screens.computeEffectiveControlsVisibleForSeek
 import com.example.ui.screens.computeEffectiveSeekable
 import com.example.ui.screens.computeShouldShowPauseIcon
 import com.example.ui.screens.findLowerQualitySource
+import com.example.ui.screens.findNextFallbackSource
 import com.example.ui.screens.formatMillis
 import com.example.ui.screens.isZeroVideoDimensionsWithAudio
 import com.example.ui.screens.pickInitialSource
@@ -32,6 +33,7 @@ import com.example.util.DeviceCapabilityDetector
 import com.example.util.DownloadNotificationHelper
 import com.example.util.LinkTestResult
 import com.example.util.LiveSearchSuggestion
+import com.example.util.NetworkMonitor
 import com.example.util.SearchEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -138,6 +140,18 @@ class ExampleUnitTest {
         assertEquals(q720, findLowerQualitySource(sources, q1080))
         assertEquals(q360, findLowerQualitySource(sources, q480))
         assertNull(findLowerQualitySource(sources, q360))
+
+        val tried = mutableSetOf(q1080.url)
+        val firstFallback = findNextFallbackSource(sources, q1080, tried)
+        assertEquals(q720, firstFallback)
+        tried.add(q720.url)
+        val secondFallback = findNextFallbackSource(sources, q720, tried)
+        assertEquals(q480, secondFallback)
+        tried.add(q480.url)
+        val thirdFallback = findNextFallbackSource(sources, q480, tried)
+        assertEquals(q360, thirdFallback)
+        tried.add(q360.url)
+        assertNull(findNextFallbackSource(sources, q360, tried))
     }
 
     @Test
@@ -463,6 +477,39 @@ class ExampleUnitTest {
                 linkCheckResult = probe(statusCode = 200, isSeekable = false)
             )
         )
+    }
+
+    @Test
+    fun slowInternetWithActiveCapabilityNeverFlagsAppOffline() {
+        val slowCellular = NetworkMonitor.computeNetworkStatus(
+            hasInternetCapability = true,
+            isWifi = false,
+            downstreamBandwidthKbps = 150,
+            observedSlow = true
+        )
+        assertTrue(slowCellular.isOnline)
+        assertFalse(slowCellular.isWifi)
+        assertTrue(slowCellular.isSlowConnection)
+
+        val offlineStatus = NetworkMonitor.computeNetworkStatus(
+            hasInternetCapability = false,
+            isWifi = false,
+            downstreamBandwidthKbps = 0,
+            observedSlow = true
+        )
+        assertFalse(offlineStatus.isOnline)
+    }
+
+    @Test
+    fun badgeTagResolutionUsesOnlyConfiguredBadgeAndTruncatesLength() {
+        assertEquals("", ContentSanitizer.resolvePosterBadgeText("", "NEW"))
+        assertEquals("নতুন", ContentSanitizer.resolvePosterBadgeText("NEW", "নতুন"))
+        assertEquals("POPULAR", ContentSanitizer.resolvePosterBadgeText("POPULAR", "NEW"))
+        assertEquals(
+            "ULTRA EXCLUSIVE ",
+            ContentSanitizer.sanitizeBadgeTag("ULTRA EXCLUSIVE EXTRA TAG").padEnd(16).take(16)
+        )
+        assertEquals(ContentSanitizer.MAX_BADGE_LENGTH, ContentSanitizer.sanitizeBadgeTag("12345678901234567890").length)
     }
 }
 

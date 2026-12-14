@@ -172,7 +172,17 @@ data class AppStrings(
     val notifNotNow: String,
     val downloadCompleteStatus: String,
     val queuedStatus: String,
-    val nextEpisodeNotDownloaded: String
+    val nextEpisodeNotDownloaded: String,
+    val clearAll: String,
+    val confirmClearHistoryTitle: String,
+    val confirmClearHistoryMessage: String,
+    val historyCleared: String,
+    val confirmDeleteDownloadTitle: String,
+    val confirmDeleteDownloadMessage: String,
+    val switchingLowerQuality: String,
+    val badgeLabel: String,
+    val badgeNone: String,
+    val badgeCustomHint: String
 )
 
 val EnglishStrings = AppStrings(
@@ -344,7 +354,17 @@ val EnglishStrings = AppStrings(
     notifNotNow = "Not now",
     downloadCompleteStatus = "Download complete ✔",
     queuedStatus = "Queued",
-    nextEpisodeNotDownloaded = "Next episode is not downloaded"
+    nextEpisodeNotDownloaded = "Next episode is not downloaded",
+    clearAll = "Clear All",
+    confirmClearHistoryTitle = "Clear Watch History?",
+    confirmClearHistoryMessage = "Remove all episodes from your watch history? This action cannot be undone.",
+    historyCleared = "Watch history cleared",
+    confirmDeleteDownloadTitle = "Delete Downloaded Video?",
+    confirmDeleteDownloadMessage = "Are you sure you want to delete this downloaded video from your device?",
+    switchingLowerQuality = "Switching to lower quality",
+    badgeLabel = "Card Badge / Tag",
+    badgeNone = "None",
+    badgeCustomHint = "Custom badge text (e.g. POPULAR, HOT, NEW)"
 )
 
 val BanglaStrings = AppStrings(
@@ -516,7 +536,17 @@ val BanglaStrings = AppStrings(
     notifNotNow = "এখন না",
     downloadCompleteStatus = "ডাউনলোড সম্পন্ন ✔",
     queuedStatus = "অপেক্ষমাণ",
-    nextEpisodeNotDownloaded = "পরবর্তী পর্বটি ডাউনলোড করা নেই"
+    nextEpisodeNotDownloaded = "পরবর্তী পর্বটি ডাউনলোড করা নেই",
+    clearAll = "সব মুছুন",
+    confirmClearHistoryTitle = "দেখার ইতিহাস মুছবেন?",
+    confirmClearHistoryMessage = "আপনার দেখার ইতিহাসের সব পর্ব মুছে ফেলতে চান? এটি আর ফিরিয়ে আনা যাবে না।",
+    historyCleared = "দেখার ইতিহাস মুছে ফেলা হয়েছে",
+    confirmDeleteDownloadTitle = "ডাউনলোড করা ভিডিও মুছবেন?",
+    confirmDeleteDownloadMessage = "আপনি কি নিশ্চিত যে আপনার ডিভাইস থেকে এই ডাউনলোড করা ভিডিওটি মুছে ফেলতে চান?",
+    switchingLowerQuality = "কম কোয়ালিটিতে চালু করা হচ্ছে",
+    badgeLabel = "কার্ড ব্যাজ / ট্যাগ",
+    badgeNone = "কোনোটি নয়",
+    badgeCustomHint = "কাস্টম ব্যাজ টেক্সট (যেমন: POPULAR, HOT, NEW)"
 )
 
 fun stringsFor(language: String): AppStrings =

@@ -462,6 +462,7 @@ fun GalaxyAsyncImage(
     )
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun PosterCard(
     anime: AnimeItem,
@@ -477,6 +478,17 @@ fun PosterCard(
             val tenths = ((anime.rating * 10.0) + 0.5).toInt()
             "★ ${tenths / 10}.${tenths % 10}"
         } else ""
+    }
+    val resolvedBadge = remember(anime.badgeTag, newBadgeText) {
+        ContentSanitizer.resolvePosterBadgeText(anime.badgeTag, newBadgeText)
+    }
+    val badgeColor = remember(anime.badgeTag) {
+        val raw = anime.badgeTag.trim()
+        if (raw.equals("NEW", ignoreCase = true) || raw.equals("HOT", ignoreCase = true)) {
+            NeonMagenta
+        } else {
+            NeonPurple
+        }
     }
     val clickModifier = remember(anime.id, onAnimeClick) {
         Modifier.clickable { onAnimeClick(anime.id) }
@@ -523,17 +535,20 @@ fun PosterCard(
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }
-            if (isNew) {
+            if (resolvedBadge.isNotEmpty()) {
                 Text(
-                    text = newBadgeText,
+                    text = resolvedBadge,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     color = StarlightWhite,
                     fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .background(NeonMagenta, PosterBadgeShape)
+                        .background(badgeColor, PosterBadgeShape)
                         .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .testTag("poster_badge_${anime.id}")
                 )
             }
         }

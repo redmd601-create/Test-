@@ -16,17 +16,22 @@ import com.example.i18n.EnglishStrings
 import com.example.model.AnimeItem
 import com.example.model.BannerItem
 import com.example.model.Category
-import com.example.model.DownloadBannerState
+import com.example.model.DownloadedEpisode
 import com.example.model.Episode
 import com.example.model.Season
+import com.example.model.WatchHistoryItem
+import com.example.ui.components.PosterCard
+import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SearchResultsScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.VideoPlayerScreen
+import com.example.ui.screens.WatchHistoryScreen
 import com.example.ui.theme.AnimeGalaxyTheme
 import com.example.util.NetworkStatus
 import com.example.util.SearchEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -165,37 +170,116 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun notificationPromptAndDownloadTopPillRenderStatesAndHandleClicks() {
+    fun notificationPromptAndDoneTickIconWorkCleanly() {
         var allowed = false
-        var openedDownloads = false
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertTrue(context.resources.getDrawable(R.drawable.ic_download_done_tick, null) != null)
         composeTestRule.setContent {
             AnimeGalaxyTheme {
-                androidx.compose.foundation.layout.Column {
-                    NotificationPermissionPromptCard(
-                        visible = true,
-                        strings = EnglishStrings,
-                        onNotNow = {},
-                        onAllow = { allowed = true }
-                    )
-                    DownloadStatusTopPillCard(
-                        bannerState = DownloadBannerState(
-                            isCompleted = true,
-                            title = "Solo Leveling EP 1",
-                            progressPercent = 100
-                        ),
-                        strings = EnglishStrings,
-                        onOpenDownloads = { openedDownloads = true }
-                    )
-                }
+                NotificationPermissionPromptCard(
+                    visible = true,
+                    strings = EnglishStrings,
+                    onNotNow = {},
+                    onAllow = { allowed = true }
+                )
             }
         }
 
         composeTestRule.onNodeWithTag("notif_permission_prompt").assertIsDisplayed()
         composeTestRule.onNodeWithTag("notif_allow_button").performClick()
         assertTrue(allowed)
+    }
 
-        composeTestRule.onNodeWithTag("download_top_pill").assertIsDisplayed().performClick()
-        assertTrue(openedDownloads)
+    @Test
+    fun posterCardDoesNotAutoShowNewBadgeAndRendersConfiguredBadgeTag() {
+        val noBadge = AnimeItem(id = "a_none", title = "No Badge", badgeTag = "")
+        val popularBadge = AnimeItem(id = "a_pop", title = "Popular Show", badgeTag = "POPULAR")
+
+        composeTestRule.setContent {
+            AnimeGalaxyTheme {
+                androidx.compose.foundation.layout.Row {
+                    PosterCard(
+                        anime = noBadge,
+                        newBadgeText = EnglishStrings.newBadge,
+                        isNew = true,
+                        onAnimeClick = {}
+                    )
+                    PosterCard(
+                        anime = popularBadge,
+                        newBadgeText = EnglishStrings.newBadge,
+                        isNew = false,
+                        onAnimeClick = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("poster_badge_a_none", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("poster_badge_a_pop", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("POPULAR").assertIsDisplayed()
+    }
+
+    @Test
+    fun downloadsScreenAsksConfirmationBeforeDeletingVideo() {
+        val dl = DownloadedEpisode(
+            episodeId = "ep_dl_1",
+            animeId = "a1",
+            animeTitle = "Solo Leveling",
+            episodeTitle = "Ep 1",
+            filePath = "/offline/ep1.mp4",
+            fileSizeBytes = 10_000_000L
+        )
+        var deleted: DownloadedEpisode? = null
+
+        composeTestRule.setContent {
+            AnimeGalaxyTheme {
+                DownloadsScreen(
+                    downloadedEpisodes = listOf(dl),
+                    activeDownloads = emptyMap(),
+                    networkStatus = NetworkStatus(isOnline = true),
+                    strings = EnglishStrings,
+                    onPlayOffline = {},
+                    onDeleteDownloaded = { deleted = it },
+                    onPauseDownload = {},
+                    onResumeDownload = {},
+                    onCancelDownload = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("download_delete_ep_dl_1").performClick()
+        assertEquals(null, deleted)
+        composeTestRule.onNodeWithTag("confirm_delete_download_button").assertIsDisplayed().performClick()
+        assertEquals(dl, deleted)
+    }
+
+    @Test
+    fun watchHistoryScreenSupportsIndividualDeleteAndConfirmedClearAll() {
+        val h1 = WatchHistoryItem(episodeId = "ep1", animeId = "a1", animeTitle = "Anime 1", episodeTitle = "Ep 1")
+        var removedId = ""
+        var clearedAll = false
+
+        composeTestRule.setContent {
+            AnimeGalaxyTheme {
+                WatchHistoryScreen(
+                    history = listOf(h1),
+                    strings = EnglishStrings,
+                    onBack = {},
+                    onResumeEpisode = {},
+                    onRemoveItem = { removedId = it.episodeId },
+                    onClearAll = { clearedAll = true }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("history_delete_ep1").performClick()
+        assertEquals("ep1", removedId)
+        assertFalse(clearedAll)
+
+        composeTestRule.onNodeWithTag("history_clear_all_button").performClick()
+        assertFalse(clearedAll)
+        composeTestRule.onNodeWithTag("confirm_clear_history_button").assertIsDisplayed().performClick()
+        assertTrue(clearedAll)
     }
 
     @Test

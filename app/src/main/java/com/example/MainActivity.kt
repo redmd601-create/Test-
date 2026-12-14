@@ -48,7 +48,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
@@ -106,7 +105,6 @@ import coil.memory.MemoryCache
 import com.example.i18n.AppStrings
 import com.example.model.AnimeItem
 import com.example.model.ContentSanitizer
-import com.example.model.DownloadBannerState
 import com.example.model.Episode
 import com.example.model.VideoSource
 import com.example.model.WatchHistoryItem
@@ -128,7 +126,6 @@ import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.screens.WatchHistoryScreen
 import com.example.ui.theme.AnimeGalaxyTheme
 import com.example.ui.theme.CrimsonError
-import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GalaxyBorder
 import com.example.ui.theme.GalaxySurface
 import com.example.ui.theme.LavenderMuted
@@ -142,6 +139,10 @@ import com.example.util.DownloadNotificationHelper
 import com.example.util.NetworkStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 private enum class MainTab {
     HOME, MY_LIST, DOWNLOADS, PROFILE
@@ -191,11 +192,24 @@ class MainActivity : ComponentActivity() {
 
         val isLowEnd = viewModel.deviceCapability.isLowEndDevice
         Coil.setImageLoader {
+            val imageOkHttpClient = OkHttpClient.Builder()
+                .dispatcher(
+                    Dispatcher().apply {
+                        maxRequests = 48
+                        maxRequestsPerHost = 12
+                    }
+                )
+                .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .build()
             ImageLoader.Builder(applicationContext)
+                .okHttpClient(imageOkHttpClient)
                 .allowRgb565(true)
                 .crossfade(false)
                 .respectCacheHeaders(false)
-                .bitmapFactoryMaxParallelism(if (isLowEnd) 2 else 3)
+                .bitmapFactoryMaxParallelism(if (isLowEnd) 3 else 4)
                 .memoryCache {
                     MemoryCache.Builder(applicationContext)
                         .maxSizePercent(if (isLowEnd) 0.22 else 0.28)
@@ -694,15 +708,6 @@ private fun AnimeGalaxyRoot(
                                 }
 
                                 if (!isPlayerActive && !isInPipMode) {
-                                    DownloadStatusTopPillHost(
-                                        viewModel = viewModel,
-                                        strings = strings,
-                                        onOpenDownloads = onOpenDownloadsCallback,
-                                        modifier = Modifier
-                                            .align(Alignment.TopCenter)
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-
                                     if (currentScreen == AppScreen.Tabs(MainTab.HOME)) {
                                         NotificationPermissionPromptHost(
                                             viewModel = viewModel,
@@ -1108,7 +1113,9 @@ private fun WatchHistoryHost(
         history = watchHistory,
         strings = strings,
         onBack = onBack,
-        onResumeEpisode = onResumeEpisode
+        onResumeEpisode = onResumeEpisode,
+        onRemoveItem = { viewModel.removeWatchHistoryEpisode(it.episodeId) },
+        onClearAll = viewModel::clearAllWatchHistory
     )
 }
 
@@ -1246,85 +1253,6 @@ private fun PlayerHost(
         },
         onGoToDownloads = onGoToDownloads
     )
-}
-
-/**
- * Isolated download status top pill host so download progress percentage ticks never recompose Home/Search/Player chrome.
- */
-@Composable
-private fun DownloadStatusTopPillHost(
-    viewModel: MainViewModel,
-    strings: AppStrings,
-    onOpenDownloads: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val bannerState by viewModel.downloadBannerState.collectAsStateWithLifecycle()
-    DownloadStatusTopPillCard(
-        bannerState = bannerState,
-        strings = strings,
-        onOpenDownloads = onOpenDownloads,
-        modifier = modifier
-    )
-}
-
-@Composable
-internal fun DownloadStatusTopPillCard(
-    bannerState: DownloadBannerState?,
-    strings: AppStrings,
-    onOpenDownloads: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    AnimatedVisibility(
-        visible = bannerState != null,
-        enter = slideInVertically(animationSpec = tween(200)) { -it } + fadeIn(tween(180)),
-        exit = slideOutVertically(animationSpec = tween(180)) { -it } + fadeOut(tween(150)),
-        modifier = modifier
-    ) {
-        val banner = bannerState ?: return@AnimatedVisibility
-        val isComplete = banner.isCompleted
-        val borderColor = if (isComplete) EmeraldSuccess else NeonPurple
-        val bgColor = if (isComplete) EmeraldSuccess.copy(alpha = 0.22f) else GalaxySurface.copy(alpha = 0.96f)
-        val queueSuffix = if (!isComplete && banner.queuedCount > 0) " (+${banner.queuedCount})" else ""
-        val pillLabel = when {
-            isComplete -> "${strings.downloadCompleteStatus} • ${banner.title}"
-            banner.progressPercent > 0 -> "${banner.title} • ${banner.progressPercent}%$queueSuffix"
-            else -> "${strings.queuedStatus} • ${banner.title}$queueSuffix"
-        }
-
-        Surface(
-            shape = RoundedCornerShape(99.dp),
-            color = GalaxySurface,
-            border = BorderStroke(1.dp, borderColor),
-            modifier = Modifier
-                .clip(RoundedCornerShape(99.dp))
-                .clickable(onClick = onOpenDownloads)
-                .testTag("download_top_pill")
-        ) {
-            Row(
-                modifier = Modifier
-                    .background(bgColor)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = if (isComplete) Icons.Filled.CheckCircle else Icons.Filled.Download,
-                    contentDescription = null,
-                    tint = if (isComplete) EmeraldSuccess else SakuraPink,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = pillLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = StarlightWhite,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 260.dp)
-                )
-            }
-        }
-    }
 }
 
 @Composable

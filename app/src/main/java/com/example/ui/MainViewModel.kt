@@ -623,6 +623,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun removeWatchHistoryEpisode(episodeId: String) {
+        val uid = currentUser.value?.uid ?: firebase.currentUser()?.uid ?: return
+        viewModelScope.launch {
+            firebase.removeWatchHistoryItem(uid, episodeId)
+        }
+    }
+
+    fun clearAllWatchHistory() {
+        val uid = currentUser.value?.uid ?: firebase.currentUser()?.uid ?: return
+        viewModelScope.launch {
+            firebase.clearWatchHistory(uid)
+                .onSuccess { emitToast(strings.value.historyCleared) }
+        }
+    }
+
     fun maybeAutoDownloadNextEpisode(
         anime: AnimeItem,
         seasonName: String,

@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
+import com.example.R
 import java.util.concurrent.ConcurrentHashMap
 
 class DownloadNotificationHelper(private val context: Context) {
@@ -113,7 +114,7 @@ class DownloadNotificationHelper(private val context: Context) {
         runCatching {
             ensureChannel()
             val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setSmallIcon(R.drawable.ic_download_done_tick)
                 .setContentTitle("Download complete ✔ • $animeTitle $episodeTitle")
                 .setContentText("Tap to open Downloads")
                 .setProgress(0, 0, false)

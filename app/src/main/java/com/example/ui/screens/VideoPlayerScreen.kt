@@ -104,6 +104,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -245,6 +246,13 @@ fun VideoPlayerScreen(
     }
 
     var selectedSource by remember(episode.id) { mutableStateOf(defaultSource) }
+    val triedSourceUrls = remember(episode.id) { mutableStateListOf<String>() }
+    LaunchedEffect(selectedSource.url) {
+        val normalized = selectedSource.url.trim()
+        if (normalized.isNotBlank() && !triedSourceUrls.contains(normalized)) {
+            triedSourceUrls.add(normalized)
+        }
+    }
     var forceEmbedFallback by remember(episode.id, selectedSource.url) { mutableStateOf(false) }
     var bypassOfflineForEpisode by remember(episode.id) { mutableStateOf(false) }
     var damagedDownloadNotice by remember(episode.id) { mutableStateOf(false) }
@@ -338,12 +346,17 @@ fun VideoPlayerScreen(
         else -> ContentSanitizer.detectSourceType(selectedSource.url, selectedSource.type)
     }
 
-    // Check Range/206 + CORS headers on remote direct HTTP links
+    // Check Range/206 + CORS headers after ExoPlayer starts initial buffering so startup bandwidth stays unobstructed
     LaunchedEffect(effectiveUrl, effectiveType, isUsingOfflineFile) {
         if (isUsingOfflineFile || effectiveType == "embed" || !ContentSanitizer.isValidHttpUrl(effectiveUrl)) {
             linkCheckResult = null
         } else {
-            linkCheckResult = NetworkRangeChecker.checkLink(effectiveUrl, effectiveType)
+            delay(1500L)
+            linkCheckResult = NetworkRangeChecker.checkLink(
+                url = effectiveUrl,
+                explicitType = effectiveType,
+                fetchDuration = false
+            )
         }
     }
 
@@ -471,13 +484,51 @@ fun VideoPlayerScreen(
                         downloadedEntry = downloadedEntry,
                         isNetworkOnline = networkStatus.isOnline,
                         canStreamOnlineFallback = onlineStreamCandidate != null,
+                        hasFallbackSource = !isUsingOfflineFile && findNextFallbackSource(
+                            sources = episode.sources,
+                            current = selectedSource,
+                            triedUrls = triedSourceUrls.toSet()
+                        ) != null,
                         strings = strings,
                         onBack = { if (isFullscreen) isFullscreen = false else onBack() },
                         onSelectSource = { newSrc, resumePosMs, keepPlaying ->
+                            val nextUrl = newSrc.url.trim()
+                            triedSourceUrls.remove(nextUrl)
+                            if (nextUrl.isNotBlank()) triedSourceUrls.add(nextUrl)
                             overrideResumeMs = resumePosMs
                             overrideAutoPlay = keepPlaying
                             forceEmbedFallback = false
                             selectedSource = newSrc
+                        },
+                        onFallbackToLowerQuality = { resumePosMs, keepPlaying ->
+                            val curUrl = selectedSource.url.trim()
+                            if (curUrl.isNotBlank() && !triedSourceUrls.contains(curUrl)) {
+                                triedSourceUrls.add(curUrl)
+                            }
+                            val nextFallback = findNextFallbackSource(
+                                sources = episode.sources,
+                                current = selectedSource,
+                                triedUrls = triedSourceUrls.toSet()
+                            )
+                            if (nextFallback != null) {
+                                val nextUrl = nextFallback.url.trim()
+                                if (nextUrl.isNotBlank() && !triedSourceUrls.contains(nextUrl)) {
+                                    triedSourceUrls.add(nextUrl)
+                                }
+                                overrideResumeMs = resumePosMs
+                                overrideAutoPlay = keepPlaying
+                                forceEmbedFallback = false
+                                selectedSource = nextFallback
+                                onShowToast("${strings.switchingLowerQuality} (${nextFallback.quality})")
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                        onResetFallbackHistory = {
+                            triedSourceUrls.clear()
+                            val curUrl = selectedSource.url.trim()
+                            if (curUrl.isNotBlank()) triedSourceUrls.add(curUrl)
                         },
                         onRequestRecreatePlayer = { resumePosMs ->
                             overrideResumeMs = resumePosMs
@@ -984,9 +1035,12 @@ private fun StableExoPlayerBox(
     downloadedEntry: DownloadedEpisode?,
     isNetworkOnline: Boolean,
     canStreamOnlineFallback: Boolean,
+    hasFallbackSource: Boolean,
     strings: AppStrings,
     onBack: () -> Unit,
     onSelectSource: (source: VideoSource, resumePosMs: Long, keepPlaying: Boolean) -> Unit,
+    onFallbackToLowerQuality: (resumePosMs: Long, keepPlaying: Boolean) -> Boolean,
+    onResetFallbackHistory: () -> Unit,
     onRequestRecreatePlayer: (resumePosMs: Long) -> Unit,
     onPrevEpisode: () -> Unit,
     onNextEpisode: () -> Unit,
@@ -1014,15 +1068,16 @@ private fun StableExoPlayerBox(
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(NetworkRangeChecker.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
+            .setKeepPostFor302Redirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(25_000)
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 12_000,
+                /* minBufferMs = */ 10_000,
                 /* maxBufferMs = */ 35_000,
-                /* bufferForPlaybackMs = */ 1_200,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_500
+                /* bufferForPlaybackMs = */ 500,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_000
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -1113,6 +1168,8 @@ private fun StableExoPlayerBox(
     val latestIsSpinning by rememberUpdatedState(
         (playerState == PlayerUiState.LOADING || playerState == PlayerUiState.BUFFERING) && errorMessage == null
     )
+    val latestHasFallbackSource by rememberUpdatedState(hasFallbackSource)
+    val latestOnFallbackToLowerQuality by rememberUpdatedState(onFallbackToLowerQuality)
 
     val effectiveSeekable = computeEffectiveSeekable(
         isOfflineFile = isOfflineFile,
@@ -1278,13 +1335,18 @@ private fun StableExoPlayerBox(
         }
     }
 
-    // Show "Slow connection… still loading" at 10s without aborting slow streams; abort early if host confirmed non-video/4xx
+    // Show "Slow connection… still loading" at 10s, auto-fallback before timeout if no bytes arrive, and keep progressive slow streams alive
     LaunchedEffect(episodeToken, playerState, linkCheckResult) {
         if (playerState == PlayerUiState.LOADING && !isOfflineFile) {
             val res = linkCheckResult
             if (res != null && !res.isValidVideo &&
                 (res.statusCode >= 400 || res.contentType.contains("text/html", ignoreCase = true))
             ) {
+                val pos = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
+                if (latestOnFallbackToLowerQuality(pos, autoplayWhenReady)) {
+                    pushDebugEvent("invalidHostAutoFallback(${res.statusCode})")
+                    return@LaunchedEffect
+                }
                 errorCodeName = "HTTP_${res.statusCode}"
                 errorMessage = strings.notDirectVideoError
                 playerState = PlayerUiState.ERROR
@@ -1296,12 +1358,30 @@ private fun StableExoPlayerBox(
                 isSlowLoadingNotice = true
                 pushDebugEvent("slowConnection10s")
             }
-            delay(15_000L)
-            if (playerState == PlayerUiState.LOADING && exoPlaybackState != Player.STATE_READY) {
-                errorCodeName = "TIMEOUT_25S"
-                errorMessage = strings.notDirectVideoError
-                playerState = PlayerUiState.ERROR
-                pushDebugEvent("loadingTimeout25s")
+            delay(8_000L)
+            if (playerState == PlayerUiState.LOADING &&
+                exoPlaybackState != Player.STATE_READY &&
+                exoPlayer.bufferedPosition <= 0L &&
+                latestHasFallbackSource
+            ) {
+                val pos = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
+                if (latestOnFallbackToLowerQuality(pos, autoplayWhenReady)) {
+                    pushDebugEvent("stall18sAutoFallback")
+                    return@LaunchedEffect
+                }
+            }
+            delay(17_000L)
+            if (playerState == PlayerUiState.LOADING &&
+                exoPlaybackState != Player.STATE_READY &&
+                exoPlayer.bufferedPosition <= 0L
+            ) {
+                val pos = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
+                if (!latestOnFallbackToLowerQuality(pos, autoplayWhenReady)) {
+                    errorCodeName = "TIMEOUT_35S"
+                    errorMessage = strings.notDirectVideoError
+                    playerState = PlayerUiState.ERROR
+                    pushDebugEvent("loadingTimeout35s")
+                }
             }
         } else if (playerState != PlayerUiState.LOADING) {
             isSlowLoadingNotice = false
@@ -1309,7 +1389,7 @@ private fun StableExoPlayerBox(
     }
 
     // Safeguard: If playing/audio runs for 5s without picture (videoWidth == 0 or no frame rendered),
-    // automatically recreate the player once from the same position; if it still fails, surface unsupported error.
+    // automatically recreate the player once from the same position; if it still fails, auto-fallback or surface error.
     LaunchedEffect(
         episodeToken,
         isPlaying,
@@ -1325,12 +1405,15 @@ private fun StableExoPlayerBox(
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 onRequestRecreatePlayer(pos)
             } else {
-                errorCodeName = "UNSUPPORTED_CODEC"
-                isUnsupportedCodecFailure = true
-                errorMessage = strings.videoMayNotBeSupported
-                playerState = PlayerUiState.ERROR
-                exoPlayer.pause()
-                pushDebugEvent("unsupportedVideoCodec")
+                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                if (!latestOnFallbackToLowerQuality(pos, true)) {
+                    errorCodeName = "UNSUPPORTED_CODEC"
+                    isUnsupportedCodecFailure = true
+                    errorMessage = strings.videoMayNotBeSupported
+                    playerState = PlayerUiState.ERROR
+                    exoPlayer.pause()
+                    pushDebugEvent("unsupportedVideoCodec")
+                }
             }
             return@LaunchedEffect
         }
@@ -1351,12 +1434,15 @@ private fun StableExoPlayerBox(
                     pushDebugEvent("safeguardRecreate5s")
                     onRequestRecreatePlayer(pos)
                 } else {
-                    errorCodeName = "NO_PICTURE_5S"
-                    isUnsupportedCodecFailure = true
-                    errorMessage = strings.videoMayNotBeSupported
-                    playerState = PlayerUiState.ERROR
-                    exoPlayer.pause()
-                    pushDebugEvent("noPictureAfterRecreate")
+                    val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    if (!latestOnFallbackToLowerQuality(pos, true)) {
+                        errorCodeName = "NO_PICTURE_5S"
+                        isUnsupportedCodecFailure = true
+                        errorMessage = strings.videoMayNotBeSupported
+                        playerState = PlayerUiState.ERROR
+                        exoPlayer.pause()
+                        pushDebugEvent("noPictureAfterRecreate")
+                    }
                 }
             }
         }
@@ -1535,9 +1621,15 @@ private fun StableExoPlayerBox(
                     return
                 }
 
-                if (retryCount < 3) {
+                val resumeAt = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
+                if (!latestIsOfflineFile && latestOnFallbackToLowerQuality(resumeAt, autoplayWhenReady)) {
+                    pushDebugEvent("autoFallbackOnError")
+                    return
+                }
+
+                if (retryCount < 2) {
                     retryCount += 1
-                    lastKnownPositionMs = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
+                    lastKnownPositionMs = resumeAt
                     playerState = PlayerUiState.BUFFERING
                     internalPrepareNonce += 1
                 } else {
@@ -1966,6 +2058,7 @@ private fun StableExoPlayerBox(
                         GradientButton(
                             text = strings.retry,
                             onClick = {
+                                onResetFallbackHistory()
                                 errorCodeName = null
                                 errorMessage = null
                                 isUnsupportedCodecFailure = false
@@ -2785,6 +2878,27 @@ internal fun findLowerQualitySource(sources: List<VideoSource>, current: VideoSo
     return sources
         .filter { it != current && (rank[it.quality] ?: 0) < curRank }
         .maxByOrNull { rank[it.quality] ?: 0 }
+}
+
+internal fun findNextFallbackSource(
+    sources: List<VideoSource>,
+    current: VideoSource,
+    triedUrls: Set<String>
+): VideoSource? {
+    val rank = mapOf("1080p" to 4, "Auto" to 4, "720p" to 3, "480p" to 2, "360p" to 1)
+    val curUrl = current.url.trim()
+    val curRank = rank[current.quality] ?: 3
+    val candidates = sources.filter { src ->
+        val url = src.url.trim()
+        url.isNotBlank() && url != curUrl && !triedUrls.contains(url)
+    }
+    if (candidates.isEmpty()) return null
+    return candidates
+        .filter { (rank[it.quality] ?: 0) < curRank }
+        .maxByOrNull { rank[it.quality] ?: 0 }
+        ?: candidates
+            .filter { (rank[it.quality] ?: 0) <= curRank }
+            .maxByOrNull { rank[it.quality] ?: 0 }
 }
 
 internal enum class NextEpisodeAction {
