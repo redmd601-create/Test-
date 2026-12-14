@@ -91,7 +91,6 @@ import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
-import com.example.util.NetworkRangeChecker
 
 private val HeroOverlayBrush = Brush.verticalGradient(
     listOf(
@@ -162,18 +161,6 @@ fun AnimeDetailScreen(
     }
     val downloadedIds = remember(downloadedEpisodes) {
         downloadedEpisodes.map { it.episodeId }.toSet()
-    }
-
-    val firstEpisodeWarmUrl = remember(currentEpisodes) {
-        currentEpisodes.firstOrNull()?.sources?.firstOrNull {
-            ContentSanitizer.detectSourceType(it.url, it.type) == "direct" &&
-                ContentSanitizer.isValidHttpUrl(it.url)
-        }?.url
-    }
-    LaunchedEffect(firstEpisodeWarmUrl) {
-        if (!firstEpisodeWarmUrl.isNullOrBlank()) {
-            NetworkRangeChecker.warmUpUrl(firstEpisodeWarmUrl)
-        }
     }
 
     LazyColumn(

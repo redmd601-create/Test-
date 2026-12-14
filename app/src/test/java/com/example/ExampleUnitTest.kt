@@ -34,6 +34,7 @@ import com.example.util.DownloadNotificationHelper
 import com.example.util.LinkTestResult
 import com.example.util.LiveSearchSuggestion
 import com.example.util.NetworkMonitor
+import com.example.util.OkHttpMediaDataSource
 import com.example.util.SearchEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,8 +119,9 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun loadingControlsStayVisibleAndPlayButtonReflectsActiveIntent() {
-        assertTrue(shouldShowControlsDuringPlayback(controlsVisible = false, isPlaying = false, isLoadingOrBuffering = true, isLocked = false))
+    fun loadingControlsRespectToggleAndPlayButtonReflectsActiveIntent() {
+        assertTrue(shouldShowControlsDuringPlayback(controlsVisible = true, isPlaying = false, isLoadingOrBuffering = true, isLocked = false))
+        assertFalse(shouldShowControlsDuringPlayback(controlsVisible = false, isPlaying = false, isLoadingOrBuffering = true, isLocked = false))
         assertFalse(shouldShowControlsDuringPlayback(controlsVisible = false, isPlaying = true, isLoadingOrBuffering = false, isLocked = false))
 
         assertTrue(computeShouldShowPauseIcon(isPlaying = false, isLoadingOrBuffering = true, autoplayWhenReady = true))
@@ -403,7 +405,7 @@ class ExampleUnitTest {
         val switchLeft = accumulateDoubleTapSeconds(currentSide = 1, newSide = -1, currentAccumSec = secondRight, stepSec = -10)
         assertEquals(-10, switchLeft)
 
-        // Even while ExoPlayer briefly buffers right after double-tap seek, controls must stay hidden!
+        // When user hid controls, they remain hidden even during seek or buffering
         assertFalse(
             computeEffectiveControlsVisibleForSeek(
                 controlsVisible = false,
@@ -413,11 +415,19 @@ class ExampleUnitTest {
                 isLocked = false
             )
         )
-        // Normal buffering (not double-tap) shows loading controls as before
-        assertTrue(
+        assertFalse(
             computeEffectiveControlsVisibleForSeek(
                 controlsVisible = false,
-                isPlaying = true,
+                isPlaying = false,
+                isSpinning = true,
+                isDoubleTapSeeking = false,
+                isLocked = false
+            )
+        )
+        assertTrue(
+            computeEffectiveControlsVisibleForSeek(
+                controlsVisible = true,
+                isPlaying = false,
                 isSpinning = true,
                 isDoubleTapSeeking = false,
                 isLocked = false
@@ -513,24 +523,14 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun imageSourceValidationAcceptsHttpAndBoundedDataUrisAndRejectsInvalid() {
-        val validWebp = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA="
-        val validPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-        val oversizedData = "data:image/webp;base64," + "A".repeat(205_000)
+    fun okHttpMediaDataSourceDetectsHtmlResponsesWithoutBlockingPlaylists() {
+        assertTrue(OkHttpMediaDataSource.isHtmlOrDocResponse("text/html", "https://cdn.example.com/ep1.mp4"))
+        assertTrue(OkHttpMediaDataSource.isHtmlOrDocResponse("application/xhtml+xml", "https://cdn.example.com/ep1.mp4"))
+        assertFalse(OkHttpMediaDataSource.isHtmlOrDocResponse("text/html", "https://cdn.example.com/hls/master.m3u8"))
+        assertFalse(OkHttpMediaDataSource.isHtmlOrDocResponse("video/mp4", "https://cdn.example.com/ep1.mp4"))
 
-        assertTrue(ContentSanitizer.isDataImageUri(validWebp))
-        assertTrue(ContentSanitizer.isDataImageUri(validPng))
-        assertFalse(ContentSanitizer.isDataImageUri(oversizedData))
-        assertFalse(ContentSanitizer.isDataImageUri("data:text/html;base64,PGh0bWw+"))
-        assertFalse(ContentSanitizer.isDataImageUri("https://cdn.example.com/poster.jpg"))
-
-        assertTrue(ContentSanitizer.isValidImageSource(validWebp))
-        assertTrue(ContentSanitizer.isValidImageSource("https://cdn.example.com/poster.jpg"))
-        assertFalse(ContentSanitizer.isValidImageSource("file:///storage/emulated/0/pic.jpg"))
-        assertFalse(ContentSanitizer.isValidImageSource(""))
-
-        // Video & external link URLs must remain strictly HTTP/HTTPS
-        assertFalse(ContentSanitizer.isValidHttpUrl(validWebp))
+        // Video & image links must remain strictly HTTP/HTTPS
+        assertFalse(ContentSanitizer.isValidHttpUrl("data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAv"))
         assertTrue(ContentSanitizer.isValidHttpUrl("https://cdn.example.com/ep1.mp4"))
     }
 }

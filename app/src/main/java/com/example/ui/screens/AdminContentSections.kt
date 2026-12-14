@@ -68,10 +68,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.i18n.AppStrings
 import com.example.model.AnimeItem
 import com.example.model.Category
@@ -79,7 +83,6 @@ import com.example.model.ContentSanitizer
 import com.example.model.Episode
 import com.example.model.Season
 import com.example.model.VideoSource
-import com.example.ui.components.AdminImageSourceField
 import com.example.ui.components.GalaxyAsyncImage
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GradientButton
@@ -93,7 +96,6 @@ import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
-import com.example.util.ImagePreset
 import com.example.util.LinkTestResult
 import com.example.util.NetworkRangeChecker
 import kotlinx.coroutines.launch
@@ -246,6 +248,24 @@ private fun AnimeEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (ContentSanitizer.isValidHttpUrl(posterUrl)) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(posterUrl.trim())
+                            .crossfade(false)
+                            .build(),
+                        contentDescription = "Poster preview",
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { state ->
+                            posterNaturalWidth = state.result.drawable.intrinsicWidth
+                        },
+                        modifier = Modifier
+                            .width(96.dp)
+                            .aspectRatio(2f / 3f)
+                            .align(Alignment.CenterHorizontally)
+                            .clip(RoundedCornerShape(10.dp))
+                    )
+                }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -254,15 +274,18 @@ private fun AnimeEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                AdminImageSourceField(
+                OutlinedTextField(
                     value = posterUrl,
                     onValueChange = { posterUrl = it },
-                    label = "Poster Image URL",
-                    preset = ImagePreset.POSTER,
-                    strings = strings,
-                    optionalTip = strings.posterSizeTip,
-                    onDimensionsMeasured = { posterNaturalWidth = it },
-                    testTagPrefix = "anime_poster"
+                    label = { Text("Poster Image URL") },
+                    colors = adminFieldColors(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = strings.posterSizeTip,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LavenderMuted
                 )
                 if (posterNaturalWidth > 800) {
                     Surface(
@@ -492,8 +515,8 @@ private fun AnimeEditorDialog(
                     addGenreTag(genreInput)
                     genreInput = ""
                 }
-                if (title.isBlank() || !ContentSanitizer.isValidImageSource(posterUrl)) {
-                    error = "Title and valid Poster URL or uploaded image are required."
+                if (title.isBlank() || !ContentSanitizer.isValidHttpUrl(posterUrl)) {
+                    error = "Title and valid Poster URL are required."
                     return@TextButton
                 }
                 onSave(
@@ -867,6 +890,13 @@ private fun EpisodeEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (ContentSanitizer.isValidHttpUrl(thumbUrl)) {
+                    GalaxyAsyncImage(
+                        url = thumbUrl,
+                        contentDescription = "Thumbnail preview",
+                        modifier = Modifier.fillMaxWidth().height(95.dp).clip(RoundedCornerShape(10.dp))
+                    )
+                }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -875,13 +905,13 @@ private fun EpisodeEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                AdminImageSourceField(
+                OutlinedTextField(
                     value = thumbUrl,
                     onValueChange = { thumbUrl = it },
-                    label = "Thumbnail URL (optional)",
-                    preset = ImagePreset.THUMBNAIL,
-                    strings = strings,
-                    testTagPrefix = "episode_thumb"
+                    label = { Text("Thumbnail URL (optional)") },
+                    colors = adminFieldColors(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
