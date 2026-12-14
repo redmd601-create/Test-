@@ -1,12 +1,9 @@
 package com.example
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Color as AndroidColor
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.EpisodeDownloadManager
 import com.example.data.OfflineFileDiagnostics
@@ -29,7 +27,6 @@ import com.example.model.Episode
 import com.example.model.Season
 import com.example.model.VideoSource
 import com.example.model.WatchHistoryItem
-import com.example.ui.components.AdminImageSourceField
 import com.example.ui.components.PosterCard
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
@@ -38,15 +35,12 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.screens.WatchHistoryScreen
 import com.example.ui.theme.AnimeGalaxyTheme
-import com.example.util.ImagePreset
-import com.example.util.ImageUploadHelper
 import com.example.util.NetworkStatus
 import com.example.util.SearchEngine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -445,51 +439,104 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun imageUploadHelperCompressesBitmapAndAdminImageSourceFieldSwitchesModes() {
-        val srcBitmap = Bitmap.createBitmap(800, 1200, Bitmap.Config.ARGB_8888).apply {
-            eraseColor(AndroidColor.rgb(180, 60, 220))
-        }
-        val scaled = ImageUploadHelper.scaleDownToFit(
-            srcBitmap,
-            ImagePreset.POSTER.maxWidth,
-            ImagePreset.POSTER.maxHeight
-        )
-        assertTrue(scaled.width <= ImagePreset.POSTER.maxWidth)
-        assertTrue(scaled.height <= ImagePreset.POSTER.maxHeight)
-
-        val compressed = ImageUploadHelper.compressBitmapAdaptive(scaled, ImagePreset.POSTER.maxRawBytes)
-        assertTrue(compressed.isNotEmpty())
-        assertTrue(compressed.size <= ImagePreset.POSTER.maxRawBytes)
-
-        val dataUri = "data:image/webp;base64," + android.util.Base64.encodeToString(compressed, android.util.Base64.NO_WRAP)
-        assertTrue(ContentSanitizer.isValidImageSource(dataUri))
-        assertNotNull(ImageUploadHelper.decodeDataUriBytes(dataUri))
-        assertTrue(ImageUploadHelper.estimateDataUriKb(dataUri) >= 1)
-
-        var currentVal by mutableStateOf(dataUri)
-        composeTestRule.setContent {
-            AnimeGalaxyTheme {
-                AdminImageSourceField(
-                    value = currentVal,
-                    onValueChange = { currentVal = it },
-                    label = "Poster Image URL",
-                    preset = ImagePreset.POSTER,
-                    strings = EnglishStrings,
-                    testTagPrefix = "test_poster"
-                )
+    fun videoPlayerAllowsHidingAndShowingControlsWhileLoading() {
+        val server = ServerSocket(0)
+        val port = server.localPort
+        val keepOpen = AtomicBoolean(true)
+        val serverThread = thread(isDaemon = true) {
+            runCatching {
+                while (keepOpen.get() && !server.isClosed) {
+                    val sock = server.accept()
+                    thread(isDaemon = true) {
+                        sock.use { s ->
+                            while (keepOpen.get() && !s.isClosed) {
+                                Thread.sleep(50L)
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        // Data URI defaults cleanly to the Upload tab with compact badge & pick button (no giant Base64 wall of text)
-        composeTestRule.onNodeWithTag("test_poster_pick_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("test_poster_clear_upload").performClick()
-        assertEquals("", currentVal)
+        try {
+            val season = Season(id = "s1", name = "Season 1", order = 1)
+            val anime = AnimeItem(id = "a1", title = "Test Anime", seasons = listOf(season))
+            val ep1 = Episode(
+                id = "ep1",
+                animeId = "a1",
+                seasonId = "s1",
+                title = "Episode 1",
+                order = 1,
+                sources = listOf(VideoSource("720p", "http://127.0.0.1:$port/ep1.mp4", "direct"))
+            )
 
-        // Switching to Link tab reveals the URL text field
-        composeTestRule.onNodeWithTag("test_poster_tab_url").performClick()
-        composeTestRule.onNodeWithTag("test_poster_url_input").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("test_poster_url_input").performTextInput("https://cdn.example.com/p.jpg")
-        assertEquals("https://cdn.example.com/p.jpg", currentVal)
+            composeTestRule.setContent {
+                AnimeGalaxyTheme {
+                    VideoPlayerScreen(
+                        anime = anime,
+                        episode = ep1,
+                        allEpisodesBySeason = mapOf("s1" to listOf(ep1)),
+                        watchHistory = emptyList(),
+                        downloadedEpisodes = emptyList(),
+                        activeDownloads = emptyMap(),
+                        relatedAnime = emptyList(),
+                        initialResumeSec = 0L,
+                        networkStatus = NetworkStatus(isOnline = true),
+                        isInPipMode = false,
+                        strings = EnglishStrings,
+                        onBack = {},
+                        onSelectEpisode = {},
+                        onSelectGenre = {},
+                        onOpenRelatedAnime = {},
+                        onDownloadEpisode = { _, _, _ -> },
+                        onCancelDownload = {},
+                        onInspectOfflineFile = {
+                            OfflineFileDiagnostics(
+                                exists = false,
+                                fileSizeBytes = 0L,
+                                mimeType = "video/mp4",
+                                isPlayable = false,
+                                durationMs = 0L,
+                                resolution = ""
+                            )
+                        },
+                        onRemoveDamagedDownload = {},
+                        onOpenInBrowser = {},
+                        onShowToast = {},
+                        onSaveProgress = { _, _, _ -> },
+                        onAutoDownloadNext = {},
+                        onReportBrokenLink = { _, _ -> }
+                    )
+                }
+            }
+
+            // Initially while loading, full controls overlay is visible
+            composeTestRule.onNodeWithTag("player_seek_bar").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("player_loading_spinner").assertIsDisplayed()
+
+            // Tapping empty video area toggles controls OFF while keeping a clean minimal spinner
+            composeTestRule.onNodeWithTag("player_gesture_surface").performTouchInput {
+                click(Offset(visibleSize.width * 0.08f, visibleSize.height * 0.5f))
+            }
+            composeTestRule.mainClock.advanceTimeBy(700L)
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("player_seek_bar").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("player_minimal_loading_spinner").assertIsDisplayed()
+
+            // Tapping again brings controls back
+            composeTestRule.onNodeWithTag("player_gesture_surface").performTouchInput {
+                click(Offset(visibleSize.width * 0.08f, visibleSize.height * 0.5f))
+            }
+            composeTestRule.mainClock.advanceTimeBy(700L)
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("player_seek_bar").assertIsDisplayed()
+        } finally {
+            keepOpen.set(false)
+            runCatching { server.close() }
+            runCatching { serverThread.join(500L) }
+        }
     }
 }
 

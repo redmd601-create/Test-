@@ -181,7 +181,6 @@ import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
 import com.example.util.DeviceCapabilityDetector
-import com.example.util.ImageUploadHelper
 import com.example.util.LinkTestResult
 import com.example.util.NetworkRangeChecker
 import com.example.util.NetworkStatus
@@ -271,6 +270,7 @@ fun VideoPlayerScreen(
     var showDownloadQualityDialog by remember { mutableStateOf(false) }
 
     var linkCheckResult by remember(episode.id, selectedSource.url) { mutableStateOf<LinkTestResult?>(null) }
+    var confirmedNonSeekable by remember(episode.id, selectedSource.url) { mutableStateOf(false) }
 
     val sortedSeasons = remember(anime.seasons) { anime.seasons.sortedBy { it.order } }
     var activeSeasonId by remember(episode.id, sortedSeasons) {
@@ -363,11 +363,7 @@ fun VideoPlayerScreen(
         }
     }
 
-    val isSourceSeekable = isUsingOfflineFile || (linkCheckResult?.isSeekable ?: true)
-
-    LaunchedEffect(episode.id) {
-        onAutoDownloadNext(nextEpisode)
-    }
+    val isSourceSeekable = isUsingOfflineFile || !confirmedNonSeekable
 
     // Manage fullscreen landscape auto-rotate and system bars
     DisposableEffect(isFullscreen) {
@@ -493,6 +489,9 @@ fun VideoPlayerScreen(
                             triedUrls = triedSourceUrls.toSet()
                         ) != null,
                         strings = strings,
+                        onSeekabilityEvaluated = { readyOrEnded, seekable ->
+                            confirmedNonSeekable = !isUsingOfflineFile && readyOrEnded && !seekable
+                        },
                         onBack = { if (isFullscreen) isFullscreen = false else onBack() },
                         onSelectSource = { newSrc, resumePosMs, keepPlaying ->
                             val nextUrl = newSrc.url.trim()
@@ -1074,7 +1073,8 @@ private fun StableExoPlayerBox(
     onProbeReachability: (String) -> Unit,
     onExitOfflineToDownloads: (String) -> Unit,
     onGoToDownloads: () -> Unit,
-    onShowToast: (String) -> Unit
+    onShowToast: (String) -> Unit,
+    onSeekabilityEvaluated: (readyOrEnded: Boolean, seekable: Boolean) -> Unit = { _, _ -> }
 ) {
     val episodeId = episode.id
     val context = LocalContext.current
@@ -1091,17 +1091,21 @@ private fun StableExoPlayerBox(
         )
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val loadControl = DefaultLoadControl.Builder()
-            .setAllocator(DefaultAllocator(true, 64 * 1024))
+            .setAllocator(DefaultAllocator(true, 32 * 1024))
             .setBufferDurationsMs(
-                /* minBufferMs = */ if (isLowEndDevice) 5_000 else 8_000,
-                /* maxBufferMs = */ if (isLowEndDevice) 25_000 else 45_000,
-                /* bufferForPlaybackMs = */ 150,
-                /* bufferForPlaybackAfterRebufferMs = */ 500
+                /* minBufferMs = */ if (isLowEndDevice) 3_000 else 5_000,
+                /* maxBufferMs = */ if (isLowEndDevice) 12_000 else 18_000,
+                /* bufferForPlaybackMs = */ 100,
+                /* bufferForPlaybackAfterRebufferMs = */ 350
             )
-            .setBackBuffer(if (isLowEndDevice) 5_000 else 10_000, true)
+            .setBackBuffer(0, false)
+            .setTargetBufferBytes(if (isLowEndDevice) 8 * 1024 * 1024 else 16 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val trackSelector = DefaultTrackSelector(context, AdaptiveTrackSelection.Factory()).apply {
+        val trackSelector = DefaultTrackSelector(
+            context,
+            AdaptiveTrackSelection.Factory(2_000, 8_000, 10_000, 0.7f)
+        ).apply {
             parameters = buildUponParameters()
                 .apply {
                     if (isLowEndDevice) {
@@ -1169,7 +1173,6 @@ private fun StableExoPlayerBox(
     var gestureHudLabel by remember { mutableStateOf<String?>(null) }
     var autoPlayCountdown by remember { mutableIntStateOf(-1) }
     var showLowQualityHint by remember { mutableStateOf(false) }
-    var warmedNextEpisode by remember { mutableStateOf(false) }
     var appliedInitialResume by remember { mutableStateOf(false) }
 
     @Suppress("UNUSED_PARAMETER")
@@ -1204,6 +1207,10 @@ private fun StableExoPlayerBox(
         exoPlaybackState = exoPlaybackState,
         linkCheckResult = linkCheckResult
     )
+    LaunchedEffect(exoPlaybackState, effectiveSeekable, isOfflineFile) {
+        val readyOrEnded = exoPlaybackState == Player.STATE_READY || exoPlaybackState == Player.STATE_ENDED
+        onSeekabilityEvaluated(readyOrEnded, if (isOfflineFile) true else effectiveSeekable)
+    }
     val latestEffectiveSeekable by rememberUpdatedState(effectiveSeekable)
     val isSpinning = (playerState == PlayerUiState.LOADING || playerState == PlayerUiState.BUFFERING) && errorMessage == null
     val revealVideoLayer = shouldRevealVideoSurface(
@@ -1364,16 +1371,16 @@ private fun StableExoPlayerBox(
         }
     }
 
-    // Show "Slow connection… still loading" at 10s, auto-fallback before timeout if no bytes arrive, and keep progressive slow streams alive.
+    // Show "Slow connection… still loading" at 6s, auto-fallback at 10s if no bytes arrive, and keep progressive slow streams alive up to 22s.
     // Never let an informational background probe kill an active ExoPlayer session; let ExoPlayer's own pipeline decide.
     LaunchedEffect(episodeToken, playerState) {
         if (playerState == PlayerUiState.LOADING && !isOfflineFile) {
-            delay(10_000L)
+            delay(6_000L)
             if (playerState == PlayerUiState.LOADING && exoPlaybackState != Player.STATE_READY) {
                 isSlowLoadingNotice = true
-                pushDebugEvent("slowConnection10s")
+                pushDebugEvent("slowConnection6s")
             }
-            delay(8_000L)
+            delay(4_000L)
             if (playerState == PlayerUiState.LOADING &&
                 exoPlaybackState != Player.STATE_READY &&
                 exoPlayer.bufferedPosition <= 0L &&
@@ -1381,21 +1388,21 @@ private fun StableExoPlayerBox(
             ) {
                 val pos = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
                 if (latestOnFallbackToLowerQuality(pos, autoplayWhenReady)) {
-                    pushDebugEvent("stall18sAutoFallback")
+                    pushDebugEvent("stall10sAutoFallback")
                     return@LaunchedEffect
                 }
             }
-            delay(17_000L)
+            delay(12_000L)
             if (playerState == PlayerUiState.LOADING &&
                 exoPlaybackState != Player.STATE_READY &&
                 exoPlayer.bufferedPosition <= 0L
             ) {
                 val pos = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
                 if (!latestOnFallbackToLowerQuality(pos, autoplayWhenReady)) {
-                    errorCodeName = "TIMEOUT_35S"
+                    errorCodeName = "TIMEOUT_22S"
                     errorMessage = strings.notDirectVideoError
                     playerState = PlayerUiState.ERROR
-                    pushDebugEvent("loadingTimeout35s")
+                    pushDebugEvent("loadingTimeout22s")
                 }
             }
         } else if (playerState != PlayerUiState.LOADING) {
@@ -1698,10 +1705,6 @@ private fun StableExoPlayerBox(
             if (pos > 0L) lastKnownPositionMs = pos
             val dur = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
 
-            if (!warmedNextEpisode && dur > 0L && pos >= (dur * 0.85f).toLong() && !nextEpisodeUrl.isNullOrBlank()) {
-                warmedNextEpisode = true
-                NetworkRangeChecker.warmUpUrl(nextEpisodeUrl)
-            }
             val now = System.currentTimeMillis()
             if (isPlaying && now - lastSaveTick >= 10_000L) {
                 lastSaveTick = now
@@ -1749,14 +1752,9 @@ private fun StableExoPlayerBox(
         }
     }
 
-    LaunchedEffect(isSpinning, isDoubleTapSeeking) {
-        if (isSpinning && !isDoubleTapSeeking) {
-            controlsVisible = true
-        }
-    }
-    LaunchedEffect(controlsVisible, isPlaying, isSpinning, isLocked, showSpeedMenu, showQualityMenu, showMoreMenu) {
-        if (controlsVisible && isPlaying && !isSpinning && !isLocked && !showSpeedMenu && !showQualityMenu && !showMoreMenu) {
-            delay(3000L)
+    LaunchedEffect(controlsVisible, isPlaying, isSpinning, isLocked, showSpeedMenu, showQualityMenu, showMoreMenu, isSeeking) {
+        if (controlsVisible && !isLocked && !showSpeedMenu && !showQualityMenu && !showMoreMenu && !isSeeking && (isPlaying || isSpinning)) {
+            delay(if (isSpinning && !isPlaying) 2500L else 3000L)
             controlsVisible = false
         }
     }
@@ -1844,6 +1842,7 @@ private fun StableExoPlayerBox(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .testTag("player_gesture_surface")
                     .pointerInput(episodeToken) {
                         detectTapGestures(
                             onTap = {
@@ -2044,6 +2043,38 @@ private fun StableExoPlayerBox(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(label, style = MaterialTheme.typography.labelSmall, color = StarlightWhite)
+                }
+            }
+        }
+
+        // Clean minimal spinner when controls are hidden during initial loading/buffering
+        if (!effectiveControlsVisible && isSpinning && !isInPipMode && errorMessage == null) {
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = SakuraPink,
+                    trackColor = StarlightWhite.copy(alpha = 0.25f),
+                    strokeWidth = 3.dp,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("player_minimal_loading_spinner")
+                )
+                if (isSlowLoadingNotice) {
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = MidnightBg.copy(alpha = 0.78f),
+                        modifier = Modifier.testTag("player_minimal_loading_status")
+                    ) {
+                        Text(
+                            text = strings.slowConnectionStillLoading,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SakuraPink,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
         }
@@ -2624,15 +2655,9 @@ private fun VideoPosterFallback(
         contentAlignment = Alignment.Center
     ) {
         if (activeUrl.isNotBlank()) {
-            val modelData = remember(activeUrl) { ImageUploadHelper.toCoilModelData(activeUrl) }
-            val imageRequest = remember(activeUrl, modelData) {
+            val imageRequest = remember(activeUrl) {
                 ImageRequest.Builder(context)
-                    .data(modelData)
-                    .apply {
-                        if (ContentSanitizer.isDataImageUri(activeUrl)) {
-                            memoryCacheKey("data_${activeUrl.hashCode()}_${activeUrl.length}")
-                        }
-                    }
+                    .data(activeUrl)
                     .size(560, 315)
                     .precision(Precision.INEXACT)
                     .memoryCachePolicy(CachePolicy.ENABLED)
@@ -2856,10 +2881,10 @@ internal fun computeEffectiveSeekable(
 
 internal fun shouldShowControlsDuringPlayback(
     controlsVisible: Boolean,
-    isPlaying: Boolean,
-    isLoadingOrBuffering: Boolean,
-    isLocked: Boolean
-): Boolean = controlsVisible || (isLoadingOrBuffering && !isLocked)
+    @Suppress("UNUSED_PARAMETER") isPlaying: Boolean,
+    @Suppress("UNUSED_PARAMETER") isLoadingOrBuffering: Boolean,
+    @Suppress("UNUSED_PARAMETER") isLocked: Boolean
+): Boolean = controlsVisible
 
 internal fun computeShouldShowPauseIcon(
     isPlaying: Boolean,

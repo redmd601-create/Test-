@@ -213,16 +213,6 @@ object ContentSanitizer {
         return trimmed.startsWith("https://") || trimmed.startsWith("http://")
     }
 
-    fun isDataImageUri(url: String): Boolean {
-        val trimmed = url.trim()
-        if (trimmed.length <= 24 || trimmed.length > 200_000) return false
-        val lowerPrefix = trimmed.take(40).lowercase()
-        return lowerPrefix.startsWith("data:image/") && lowerPrefix.contains(";base64,")
-    }
-
-    fun isValidImageSource(url: String): Boolean =
-        isValidHttpUrl(url) || isDataImageUri(url)
-
     fun formatGenreDisplay(raw: String): String {
         val clean = sanitizeText(raw).lowercase()
         if (clean.isBlank()) return ""

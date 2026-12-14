@@ -18,8 +18,9 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 
 /**
- * Media3 [HttpDataSource] backed by OkHttp so ExoPlayer benefits from HTTP/2 multiplexing,
- * persistent TLS/TCP connection pooling, fast IPv4-first DNS, and reliable redirects.
+ * Media3 [HttpDataSource] backed by OkHttp with fast IPv4-first DNS, persistent Keep-Alive sockets,
+ * immediate cancellation on [close], instant rejection of non-media HTML pages, and bounded
+ * HTTP 200 skip protection so unseekable huge MP4s never freeze for 30+ seconds.
  */
 @UnstableApi
 class OkHttpMediaDataSource private constructor(
@@ -30,6 +31,9 @@ class OkHttpMediaDataSource private constructor(
 
     private val requestProperties = HttpDataSource.RequestProperties()
     private var dataSpec: DataSpec? = null
+
+    @Volatile
+    private var activeCall: Call? = null
     private var response: Response? = null
     private var responseByteStream: InputStream? = null
     private var opened = false
@@ -73,15 +77,20 @@ class OkHttpMediaDataSource private constructor(
         transferInitializing(dataSpec)
 
         val request = buildRequest(dataSpec)
+        val call = callFactory.newCall(request)
+        activeCall = call
+
         val executedResponse: Response = try {
-            callFactory.newCall(request).execute()
+            call.execute()
         } catch (e: IOException) {
+            activeCall = null
             throw HttpDataSource.HttpDataSourceException.createForIOException(
                 e,
                 dataSpec,
                 HttpDataSource.HttpDataSourceException.TYPE_OPEN
             )
         }
+
         response = executedResponse
         val body = executedResponse.body
         responseByteStream = body?.byteStream()
@@ -116,7 +125,29 @@ class OkHttpMediaDataSource private constructor(
             )
         }
 
+        val contentType = executedResponse.header("Content-Type")
+            .orEmpty()
+            .substringBefore(';')
+            .trim()
+            .lowercase()
+        val uriLower = dataSpec.uri.toString().lowercase()
+        val isExpectedMedia = !isHtmlOrDocResponse(contentType, uriLower)
+        if (!isExpectedMedia) {
+            val headers = executedResponse.headers.toMultimap()
+            closeConnectionQuietly()
+            throw HttpDataSource.InvalidContentTypeException(contentType, dataSpec)
+        }
+
         bytesToSkip = if (responseCode == 200 && dataSpec.position != 0L) dataSpec.position else 0L
+        if (bytesToSkip > MAX_NON_RANGE_SKIP_BYTES) {
+            closeConnectionQuietly()
+            throw HttpDataSource.HttpDataSourceException(
+                "Server returned HTTP 200 without Range support for offset $bytesToSkip",
+                dataSpec,
+                PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+                HttpDataSource.HttpDataSourceException.TYPE_OPEN
+            )
+        }
 
         val contentLength = body?.contentLength() ?: C.LENGTH_UNSET.toLong()
         bytesToRead = when {
@@ -146,6 +177,8 @@ class OkHttpMediaDataSource private constructor(
     }
 
     override fun close() {
+        runCatching { activeCall?.cancel() }
+        activeCall = null
         if (opened) {
             opened = false
             transferEnded()
@@ -200,7 +233,7 @@ class OkHttpMediaDataSource private constructor(
     private fun skipInternal() {
         if (bytesSkipped == bytesToSkip) return
         val stream = responseByteStream ?: throw IOException("Stream closed while skipping")
-        val skipBuf = ByteArray(8 * 1024)
+        val skipBuf = ByteArray(16 * 1024)
         while (bytesSkipped < bytesToSkip) {
             if (Thread.currentThread().isInterrupted) {
                 throw InterruptedIOException()
@@ -235,9 +268,21 @@ class OkHttpMediaDataSource private constructor(
     }
 
     private fun closeConnectionQuietly() {
+        runCatching { activeCall?.cancel() }
+        activeCall = null
         runCatching { responseByteStream?.close() }
         runCatching { response?.close() }
         responseByteStream = null
         response = null
+    }
+
+    companion object {
+        private const val MAX_NON_RANGE_SKIP_BYTES = 8L * 1024L * 1024L
+
+        internal fun isHtmlOrDocResponse(contentType: String, uriLower: String): Boolean {
+            if (uriLower.contains(".m3u8") || uriLower.contains(".mpd")) return false
+            return contentType.startsWith("text/html") ||
+                contentType.contains("application/xhtml")
+        }
     }
 }

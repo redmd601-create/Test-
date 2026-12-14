@@ -137,12 +137,9 @@ import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
 import com.example.util.DownloadNotificationHelper
 import com.example.util.NetworkStatus
+import com.example.util.SharedHttpClients
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.ConnectionPool
-import okhttp3.Dispatcher
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 
 private enum class MainTab {
     HOME, MY_LIST, DOWNLOADS, PROFILE
@@ -192,20 +189,8 @@ class MainActivity : ComponentActivity() {
 
         val isLowEnd = viewModel.deviceCapability.isLowEndDevice
         Coil.setImageLoader {
-            val imageOkHttpClient = OkHttpClient.Builder()
-                .dispatcher(
-                    Dispatcher().apply {
-                        maxRequests = 48
-                        maxRequestsPerHost = 12
-                    }
-                )
-                .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .retryOnConnectionFailure(true)
-                .build()
             ImageLoader.Builder(applicationContext)
-                .okHttpClient(imageOkHttpClient)
+                .okHttpClient(SharedHttpClients.imageClient)
                 .allowRgb565(true)
                 .crossfade(false)
                 .respectCacheHeaders(false)

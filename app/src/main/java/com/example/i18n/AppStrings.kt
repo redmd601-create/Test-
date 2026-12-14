@@ -182,15 +182,7 @@ data class AppStrings(
     val switchingLowerQuality: String,
     val badgeLabel: String,
     val badgeNone: String,
-    val badgeCustomHint: String,
-    val imageSourceLinkTab: String,
-    val imageSourceUploadTab: String,
-    val pickImageFromDevice: String,
-    val replaceImageFromDevice: String,
-    val uploadedDeviceImageLabel: String,
-    val processingImage: String,
-    val imageUploadError: String,
-    val imageUploadAllUsersNote: String
+    val badgeCustomHint: String
 )
 
 val EnglishStrings = AppStrings(
@@ -372,15 +364,7 @@ val EnglishStrings = AppStrings(
     switchingLowerQuality = "Switching to lower quality",
     badgeLabel = "Card Badge / Tag",
     badgeNone = "None",
-    badgeCustomHint = "Custom badge text (e.g. POPULAR, HOT, NEW)",
-    imageSourceLinkTab = "Image Link",
-    imageSourceUploadTab = "Upload Image",
-    pickImageFromDevice = "Choose from Gallery",
-    replaceImageFromDevice = "Change Image",
-    uploadedDeviceImageLabel = "Uploaded from device",
-    processingImage = "Optimizing image...",
-    imageUploadError = "Could not read this image. Please try another.",
-    imageUploadAllUsersNote = "Auto-optimized so all users see it immediately."
+    badgeCustomHint = "Custom badge text (e.g. POPULAR, HOT, NEW)"
 )
 
 val BanglaStrings = AppStrings(
@@ -562,15 +546,7 @@ val BanglaStrings = AppStrings(
     switchingLowerQuality = "কম কোয়ালিটিতে চালু করা হচ্ছে",
     badgeLabel = "কার্ড ব্যাজ / ট্যাগ",
     badgeNone = "কোনোটি নয়",
-    badgeCustomHint = "কাস্টম ব্যাজ টেক্সট (যেমন: POPULAR, HOT, NEW)",
-    imageSourceLinkTab = "ছবির লিংক",
-    imageSourceUploadTab = "ফোন থেকে আপলোড",
-    pickImageFromDevice = "গ্যালারি থেকে ছবি নিন",
-    replaceImageFromDevice = "ছবি পরিবর্তন করুন",
-    uploadedDeviceImageLabel = "ডিভাইস থেকে আপলোড করা",
-    processingImage = "ছবি প্রস্তুত হচ্ছে...",
-    imageUploadError = "ছবিটি পড়া যায়নি। অনুগ্রহ করে অন্য ছবি দিন।",
-    imageUploadAllUsersNote = "স্বয়ংক্রিয়ভাবে অপ্টিমাইজ হবে যাতে সবাই দ্রুত দেখতে পায়।"
+    badgeCustomHint = "কাস্টম ব্যাজ টেক্সট (যেমন: POPULAR, HOT, NEW)"
 )
 
 fun stringsFor(language: String): AppStrings =

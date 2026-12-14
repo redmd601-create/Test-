@@ -31,25 +31,40 @@ object Ipv4FirstDns : Dns {
 }
 
 /**
- * Shared OkHttp client pools with HTTP/2, connection reuse, and IPv4-first DNS so
- * video playback, range probes, pre-warming, and downloads reuse warm TCP/TLS sockets.
+ * Shared OkHttp client pools with IPv4-first DNS and dedicated dispatchers:
+ * - [videoClient] and [downloadClient] force HTTP/1.1 without disk cache (.cache(null))
+ *   to avoid HTTP/2 flow-control window stalls on video CDNs and ensure streamed video
+ *   never accumulates in app cache folders.
+ * - [imageClient] enables HTTP/2 + HTTP/1.1 for rapid concurrent poster/banner loading.
+ * - [probeClient] runs on an isolated dispatcher so link checks never block video streams.
  */
 object SharedHttpClients {
-    private val sharedConnectionPool = ConnectionPool(20, 5, TimeUnit.MINUTES)
-    private val sharedDispatcher = Dispatcher().apply {
+    private val mediaConnectionPool = ConnectionPool(16, 5, TimeUnit.MINUTES)
+    private val imageConnectionPool = ConnectionPool(16, 5, TimeUnit.MINUTES)
+
+    private val videoDispatcher = Dispatcher().apply {
+        maxRequests = 24
+        maxRequestsPerHost = 6
+    }
+    private val imageDispatcher = Dispatcher().apply {
         maxRequests = 48
         maxRequestsPerHost = 12
+    }
+    private val probeDispatcher = Dispatcher().apply {
+        maxRequests = 8
+        maxRequestsPerHost = 2
     }
 
     val videoClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .dispatcher(sharedDispatcher)
-            .connectionPool(sharedConnectionPool)
+            .dispatcher(videoDispatcher)
+            .connectionPool(mediaConnectionPool)
             .dns(Ipv4FirstDns)
-            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .cache(null)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
@@ -58,15 +73,38 @@ object SharedHttpClients {
 
     val downloadClient: OkHttpClient by lazy {
         videoClient.newBuilder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(35, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .cache(null)
+            .build()
+    }
+
+    val imageClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dispatcher(imageDispatcher)
+            .connectionPool(imageConnectionPool)
+            .dns(Ipv4FirstDns)
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
     val probeClient: OkHttpClient by lazy {
-        videoClient.newBuilder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
+        OkHttpClient.Builder()
+            .dispatcher(probeDispatcher)
+            .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
+            .dns(Ipv4FirstDns)
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .cache(null)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(false)
             .build()
     }
 }

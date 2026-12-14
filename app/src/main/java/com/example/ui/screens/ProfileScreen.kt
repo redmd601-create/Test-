@@ -34,8 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,6 +70,7 @@ private val ProfileCardShape = RoundedCornerShape(16.dp)
 private val AccountCardShape = RoundedCornerShape(20.dp)
 private val SettingPillShape = RoundedCornerShape(10.dp)
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun ProfileScreen(
     currentUser: UserProfile?,
@@ -290,82 +289,6 @@ fun ProfileScreen(
                         selectedColor = NeonMagenta,
                         onClick = { onSetLanguage("bn") }
                     )
-                }
-            }
-        }
-
-        // Flat Smart Auto-Download Toggle Item
-        item(key = "setting_auto_download", contentType = "switch_row") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(GalaxySurface, ProfileCardShape)
-                    .border(1.dp, GalaxyBorder, ProfileCardShape)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(strings.autoDownloadNext, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
-                    Text(strings.autoDownloadSubtitle, style = MaterialTheme.typography.labelSmall, color = LavenderMuted)
-                }
-                Spacer(Modifier.width(8.dp))
-                Switch(
-                    checked = settings.autoDownloadEnabled,
-                    onCheckedChange = onSetAutoDownload,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = StarlightWhite,
-                        checkedTrackColor = NeonMagenta
-                    )
-                )
-            }
-        }
-
-        if (settings.autoDownloadEnabled) {
-            item(key = "setting_wifi_only", contentType = "switch_row") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(GalaxySurface, ProfileCardShape)
-                        .border(1.dp, GalaxyBorder, ProfileCardShape)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(strings.wifiOnly, style = MaterialTheme.typography.titleSmall, color = StarlightWhite)
-                        Text(strings.wifiOnlySubtitle, style = MaterialTheme.typography.labelSmall, color = LavenderMuted)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Switch(
-                        checked = settings.wifiOnlyDownload,
-                        onCheckedChange = onSetWifiOnly,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = StarlightWhite,
-                            checkedTrackColor = NeonPurple
-                        )
-                    )
-                }
-            }
-
-            item(key = "setting_storage_limit", contentType = "storage_row") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(GalaxySurface, ProfileCardShape)
-                        .border(1.dp, GalaxyBorder, ProfileCardShape)
-                        .padding(14.dp)
-                ) {
-                    Text(strings.storageLimit, style = MaterialTheme.typography.labelLarge, color = LavenderMuted)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB", 5120 to "5 GB").forEach { (mb, label) ->
-                            SettingsOptionPill(
-                                label = label,
-                                selected = settings.maxAutoDownloadMb == mb,
-                                selectedColor = NeonPurple,
-                                onClick = { onSetMaxStorageMb(mb) }
-                            )
-                        }
-                    }
                 }
             }
         }

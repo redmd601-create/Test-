@@ -291,6 +291,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.onFailure { err ->
                 _fatalErrorMessage.value = err.localizedMessage
             }
+            prefs.setAutoDownload(false)
             _splashFinished.value = true
         }
 
@@ -639,29 +640,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun maybeAutoDownloadNextEpisode(
         anime: AnimeItem,
         seasonName: String,
         nextEpisode: Episode?
     ) {
-        if (nextEpisode == null) return
-        val cfg = settings.value
-        val net = networkStatus.value
-        if (!cfg.autoDownloadEnabled || !net.isOnline) return
-        if (cfg.wifiOnlyDownload && !net.isWifi) return
-        if (downloadedEpisodes.value.any { it.episodeId == nextEpisode.id }) return
-        if (activeDownloads.value.containsKey(nextEpisode.id)) return
-
-        val currentUsedBytes = downloadedEpisodes.value.sumOf { it.fileSizeBytes }
-        val limitBytes = cfg.maxAutoDownloadMb.toLong() * 1024L * 1024L
-        if (currentUsedBytes >= limitBytes) return
-
-        val directSource = nextEpisode.sources.firstOrNull {
-            ContentSanitizer.detectSourceType(it.url, it.type) == "direct" &&
-                !it.url.lowercase().contains(".m3u8")
-        } ?: return
-
-        downloadManager.startDownload(anime, seasonName, nextEpisode, directSource)
+        // Disabled: episodes must never download automatically in the background unless user taps Download.
     }
 
     fun startEpisodeDownload(
@@ -762,6 +747,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 imageLoader.memoryCache?.clear()
                 imageLoader.diskCache?.clear()
                 app.cacheDir?.deleteRecursively()
+                app.externalCacheDir?.deleteRecursively()
                 File(app.cacheDir, "image_cache").mkdirs()
             }
             emitToast(strings.value.cacheCleared)
