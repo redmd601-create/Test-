@@ -91,6 +91,7 @@ import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
+import com.example.util.NetworkRangeChecker
 
 private val HeroOverlayBrush = Brush.verticalGradient(
     listOf(
@@ -161,6 +162,18 @@ fun AnimeDetailScreen(
     }
     val downloadedIds = remember(downloadedEpisodes) {
         downloadedEpisodes.map { it.episodeId }.toSet()
+    }
+
+    val firstEpisodeWarmUrl = remember(currentEpisodes) {
+        currentEpisodes.firstOrNull()?.sources?.firstOrNull {
+            ContentSanitizer.detectSourceType(it.url, it.type) == "direct" &&
+                ContentSanitizer.isValidHttpUrl(it.url)
+        }?.url
+    }
+    LaunchedEffect(firstEpisodeWarmUrl) {
+        if (!firstEpisodeWarmUrl.isNullOrBlank()) {
+            NetworkRangeChecker.warmUpUrl(firstEpisodeWarmUrl)
+        }
     }
 
     LazyColumn(
@@ -616,18 +629,32 @@ private fun EpisodeRowCard(
                             modifier = Modifier.padding(10.dp)
                         )
                     }
-                    activeDownload != null && activeDownload.status == DownloadStatus.DOWNLOADING -> {
+                    activeDownload != null &&
+                        (activeDownload.status == DownloadStatus.DOWNLOADING ||
+                            activeDownload.status == DownloadStatus.QUEUED) -> {
+                        val isQueued = activeDownload.status == DownloadStatus.QUEUED
                         Box(contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(
-                                progress = { activeDownload.progressPercent / 100f },
-                                color = NeonMagenta,
-                                trackColor = GalaxySurfaceVariant,
-                                modifier = Modifier.size(34.dp),
-                                strokeWidth = 3.dp
-                            )
+                            if (isQueued) {
+                                CircularProgressIndicator(
+                                    color = NeonPurple,
+                                    trackColor = GalaxySurfaceVariant,
+                                    modifier = Modifier.size(34.dp),
+                                    strokeWidth = 3.dp
+                                )
+                            } else {
+                                CircularProgressIndicator(
+                                    progress = { activeDownload.progressPercent / 100f },
+                                    color = NeonMagenta,
+                                    trackColor = GalaxySurfaceVariant,
+                                    modifier = Modifier.size(34.dp),
+                                    strokeWidth = 3.dp
+                                )
+                            }
                             IconButton(
                                 onClick = { onCancelDownload(episode.id) },
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .testTag("episode_cancel_download_${episode.id}")
                             ) {
                                 Icon(
                                     Icons.Filled.Close,

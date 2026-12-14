@@ -511,5 +511,27 @@ class ExampleUnitTest {
         )
         assertEquals(ContentSanitizer.MAX_BADGE_LENGTH, ContentSanitizer.sanitizeBadgeTag("12345678901234567890").length)
     }
+
+    @Test
+    fun imageSourceValidationAcceptsHttpAndBoundedDataUrisAndRejectsInvalid() {
+        val validWebp = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA="
+        val validPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        val oversizedData = "data:image/webp;base64," + "A".repeat(205_000)
+
+        assertTrue(ContentSanitizer.isDataImageUri(validWebp))
+        assertTrue(ContentSanitizer.isDataImageUri(validPng))
+        assertFalse(ContentSanitizer.isDataImageUri(oversizedData))
+        assertFalse(ContentSanitizer.isDataImageUri("data:text/html;base64,PGh0bWw+"))
+        assertFalse(ContentSanitizer.isDataImageUri("https://cdn.example.com/poster.jpg"))
+
+        assertTrue(ContentSanitizer.isValidImageSource(validWebp))
+        assertTrue(ContentSanitizer.isValidImageSource("https://cdn.example.com/poster.jpg"))
+        assertFalse(ContentSanitizer.isValidImageSource("file:///storage/emulated/0/pic.jpg"))
+        assertFalse(ContentSanitizer.isValidImageSource(""))
+
+        // Video & external link URLs must remain strictly HTTP/HTTPS
+        assertFalse(ContentSanitizer.isValidHttpUrl(validWebp))
+        assertTrue(ContentSanitizer.isValidHttpUrl("https://cdn.example.com/ep1.mp4"))
+    }
 }
 

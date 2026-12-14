@@ -433,6 +433,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val app = getApplication<Application>()
             val loader = Coil.imageLoader(app)
             for (url in urls) {
+                if (!ContentSanitizer.isValidHttpUrl(url)) continue
                 val cacheKey = "${widthPx}x${heightPx}_$url"
                 val shouldQueue = synchronized(prewarmedImageKeys) {
                     if (prewarmedImageKeys.size >= 160) false

@@ -142,12 +142,12 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -181,9 +181,12 @@ import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
 import com.example.util.DeviceCapabilityDetector
+import com.example.util.ImageUploadHelper
 import com.example.util.LinkTestResult
 import com.example.util.NetworkRangeChecker
 import com.example.util.NetworkStatus
+import com.example.util.OkHttpMediaDataSource
+import com.example.util.SharedHttpClients
 import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
@@ -346,12 +349,12 @@ fun VideoPlayerScreen(
         else -> ContentSanitizer.detectSourceType(selectedSource.url, selectedSource.type)
     }
 
-    // Check Range/206 + CORS headers after ExoPlayer starts initial buffering so startup bandwidth stays unobstructed
+    // Check Range/206 headers well after ExoPlayer starts initial playback so startup bandwidth stays completely unobstructed
     LaunchedEffect(effectiveUrl, effectiveType, isUsingOfflineFile) {
         if (isUsingOfflineFile || effectiveType == "embed" || !ContentSanitizer.isValidHttpUrl(effectiveUrl)) {
             linkCheckResult = null
         } else {
-            delay(1500L)
+            delay(6000L)
             linkCheckResult = NetworkRangeChecker.checkLink(
                 url = effectiveUrl,
                 explicitType = effectiveType,
@@ -856,21 +859,37 @@ fun VideoPlayerScreen(
                                     Text(strings.downloadedLabel, color = EmeraldSuccess)
                                 }
                             }
-                            currentActiveDownload != null && currentActiveDownload.status == DownloadStatus.DOWNLOADING -> {
+                            currentActiveDownload != null &&
+                                (currentActiveDownload.status == DownloadStatus.DOWNLOADING ||
+                                    currentActiveDownload.status == DownloadStatus.QUEUED) -> {
+                                val isQueued = currentActiveDownload.status == DownloadStatus.QUEUED
                                 OutlinedButton(
                                     onClick = { onCancelDownload(episode.id) },
                                     border = BorderStroke(1.dp, NeonMagenta),
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("watch_cancel_download_button")
                                 ) {
-                                    CircularProgressIndicator(
-                                        progress = { currentActiveDownload.progressPercent / 100f },
-                                        color = NeonMagenta,
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text("${currentActiveDownload.progressPercent}% • ${strings.cancel}", color = StarlightWhite)
+                                    if (isQueued) {
+                                        CircularProgressIndicator(
+                                            color = NeonMagenta,
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("${strings.queuedStatus} • ${strings.cancel}", color = StarlightWhite)
+                                    } else {
+                                        CircularProgressIndicator(
+                                            progress = { currentActiveDownload.progressPercent / 100f },
+                                            color = NeonMagenta,
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("${currentActiveDownload.progressPercent}% • ${strings.cancel}", color = StarlightWhite)
+                                    }
                                 }
                             }
                             downloadableSources.isEmpty() && networkStatus.isOnline -> {
@@ -1064,30 +1083,38 @@ private fun StableExoPlayerBox(
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
 
     // Brand-new ExoPlayer per mounted (episodeId, mediaUrl, recreateNonce) instance
+    val isLowEndDevice = remember { DeviceCapabilityDetector.detect(context).isLowEndDevice }
     val exoPlayer = remember(episodeId, mediaUrl, recreateAttempt) {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(NetworkRangeChecker.USER_AGENT)
-            .setAllowCrossProtocolRedirects(true)
-            .setKeepPostFor302Redirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(25_000)
+        val httpFactory = OkHttpMediaDataSource.Factory(
+            callFactory = SharedHttpClients.videoClient,
+            userAgent = NetworkRangeChecker.USER_AGENT
+        )
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val loadControl = DefaultLoadControl.Builder()
+            .setAllocator(DefaultAllocator(true, 64 * 1024))
             .setBufferDurationsMs(
-                /* minBufferMs = */ 10_000,
-                /* maxBufferMs = */ 35_000,
-                /* bufferForPlaybackMs = */ 500,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_000
+                /* minBufferMs = */ if (isLowEndDevice) 5_000 else 8_000,
+                /* maxBufferMs = */ if (isLowEndDevice) 25_000 else 45_000,
+                /* bufferForPlaybackMs = */ 150,
+                /* bufferForPlaybackAfterRebufferMs = */ 500
             )
+            .setBackBuffer(if (isLowEndDevice) 5_000 else 10_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val trackSelector = DefaultTrackSelector(context, AdaptiveTrackSelection.Factory()).apply {
             parameters = buildUponParameters()
-                .setMaxVideoSize(1920, 1080)
+                .apply {
+                    if (isLowEndDevice) {
+                        setMaxVideoSize(1920, 1080)
+                    } else {
+                        setMaxVideoSize(3840, 2160)
+                    }
+                }
                 .build()
         }
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(true)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(context, extractorsFactory)
@@ -1313,9 +1340,11 @@ private fun StableExoPlayerBox(
         playerState = PlayerUiState.LOADING
         pushDebugEvent("setMediaItem")
 
-        exoPlayer.playWhenReady = false
-        exoPlayer.stop()
-        exoPlayer.clearMediaItems()
+        if (internalPrepareNonce > 0 || exoPlayer.mediaItemCount > 0) {
+            exoPlayer.playWhenReady = false
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+        }
 
         val uri = Uri.parse(mediaUrl)
         val builder = MediaItem.Builder().setUri(uri)
@@ -1335,24 +1364,10 @@ private fun StableExoPlayerBox(
         }
     }
 
-    // Show "Slow connection… still loading" at 10s, auto-fallback before timeout if no bytes arrive, and keep progressive slow streams alive
-    LaunchedEffect(episodeToken, playerState, linkCheckResult) {
+    // Show "Slow connection… still loading" at 10s, auto-fallback before timeout if no bytes arrive, and keep progressive slow streams alive.
+    // Never let an informational background probe kill an active ExoPlayer session; let ExoPlayer's own pipeline decide.
+    LaunchedEffect(episodeToken, playerState) {
         if (playerState == PlayerUiState.LOADING && !isOfflineFile) {
-            val res = linkCheckResult
-            if (res != null && !res.isValidVideo &&
-                (res.statusCode >= 400 || res.contentType.contains("text/html", ignoreCase = true))
-            ) {
-                val pos = exoPlayer.currentPosition.coerceAtLeast(lastKnownPositionMs)
-                if (latestOnFallbackToLowerQuality(pos, autoplayWhenReady)) {
-                    pushDebugEvent("invalidHostAutoFallback(${res.statusCode})")
-                    return@LaunchedEffect
-                }
-                errorCodeName = "HTTP_${res.statusCode}"
-                errorMessage = strings.notDirectVideoError
-                playerState = PlayerUiState.ERROR
-                pushDebugEvent("invalidHost(${res.statusCode})")
-                return@LaunchedEffect
-            }
             delay(10_000L)
             if (playerState == PlayerUiState.LOADING && exoPlaybackState != Player.STATE_READY) {
                 isSlowLoadingNotice = true
@@ -2609,15 +2624,24 @@ private fun VideoPosterFallback(
         contentAlignment = Alignment.Center
     ) {
         if (activeUrl.isNotBlank()) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(activeUrl)
+            val modelData = remember(activeUrl) { ImageUploadHelper.toCoilModelData(activeUrl) }
+            val imageRequest = remember(activeUrl, modelData) {
+                ImageRequest.Builder(context)
+                    .data(modelData)
+                    .apply {
+                        if (ContentSanitizer.isDataImageUri(activeUrl)) {
+                            memoryCacheKey("data_${activeUrl.hashCode()}_${activeUrl.length}")
+                        }
+                    }
                     .size(560, 315)
                     .precision(Precision.INEXACT)
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .crossfade(false)
-                    .build(),
+                    .build()
+            }
+            AsyncImage(
+                model = imageRequest,
                 contentDescription = episodeTitle,
                 contentScale = ContentScale.Crop,
                 onError = {

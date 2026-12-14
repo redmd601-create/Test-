@@ -81,6 +81,7 @@ import com.example.model.ContentSanitizer
 import com.example.model.Episode
 import com.example.model.Season
 import com.example.model.UserProfile
+import com.example.ui.components.AdminImageSourceField
 import com.example.ui.components.GalaxyAsyncImage
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GradientButton
@@ -97,6 +98,7 @@ import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
+import com.example.util.ImagePreset
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -516,20 +518,13 @@ private fun BannerEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (ContentSanitizer.isValidHttpUrl(imageUrl)) {
-                    GalaxyAsyncImage(
-                        url = imageUrl,
-                        contentDescription = "Preview",
-                        modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(12.dp))
-                    )
-                }
-                OutlinedTextField(
+                AdminImageSourceField(
                     value = imageUrl,
                     onValueChange = { imageUrl = it },
-                    label = { Text("Image URL") },
-                    colors = adminFieldColors(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Image URL",
+                    preset = ImagePreset.BANNER,
+                    strings = strings,
+                    testTagPrefix = "banner_img"
                 )
                 OutlinedTextField(
                     value = title,
@@ -607,8 +602,8 @@ private fun BannerEditorDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                if (title.isBlank() || !ContentSanitizer.isValidHttpUrl(imageUrl)) {
-                    error = "Valid Image URL and Title are required."
+                if (title.isBlank() || !ContentSanitizer.isValidImageSource(imageUrl)) {
+                    error = "Title and valid Image URL or uploaded image are required."
                     return@TextButton
                 }
                 if (actionType == "anime" && animeId.isBlank()) {

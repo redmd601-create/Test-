@@ -6,6 +6,9 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
 import android.graphics.Shader
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -36,18 +39,32 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,11 +102,13 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.R
 import com.example.config.AppConfig
+import com.example.i18n.AppStrings
 import com.example.model.AnimeItem
 import com.example.model.ContentSanitizer
 import com.example.ui.theme.AmberStar
 import com.example.ui.theme.BrandGradientBrush
 import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GalaxyBorder
 import com.example.ui.theme.GalaxySurface
 import com.example.ui.theme.GalaxySurfaceVariant
@@ -101,6 +120,9 @@ import com.example.ui.theme.NeonPink
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.SakuraPink
 import com.example.ui.theme.StarlightWhite
+import com.example.util.ImagePreset
+import com.example.util.ImageUploadHelper
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -440,9 +462,15 @@ fun GalaxyAsyncImage(
         return
     }
     val context = LocalContext.current
-    val request = remember(url, targetWidthPx, targetHeightPx) {
+    val modelData = remember(url) { ImageUploadHelper.toCoilModelData(url) }
+    val request = remember(url, modelData, targetWidthPx, targetHeightPx) {
         ImageRequest.Builder(context)
-            .data(url)
+            .data(modelData)
+            .apply {
+                if (ContentSanitizer.isDataImageUri(url)) {
+                    memoryCacheKey("data_${url.hashCode()}_${url.length}")
+                }
+            }
             .size(targetWidthPx, targetHeightPx)
             .precision(Precision.INEXACT)
             .allowRgb565(true)
@@ -460,6 +488,279 @@ fun GalaxyAsyncImage(
         fallback = StaticPosterPlaceholder,
         modifier = modifier
     )
+}
+
+/**
+ * Dual-mode image input for Admin dialogs: switch smoothly between pasting an external URL
+ * or picking an image directly from the device gallery (via zero-permission Photo Picker),
+ * auto-compressing it to lightweight WebP so all users see it immediately without extra setup.
+ */
+@Composable
+fun AdminImageSourceField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    preset: ImagePreset,
+    strings: AppStrings,
+    modifier: Modifier = Modifier,
+    optionalTip: String? = null,
+    onDimensionsMeasured: ((Int) -> Unit)? = null,
+    testTagPrefix: String = "admin_img"
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isDataUri = ContentSanitizer.isDataImageUri(value)
+    var selectedTab by remember(label) { mutableIntStateOf(if (isDataUri) 1 else 0) }
+    var isProcessing by remember { mutableStateOf(false) }
+    var uploadError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(isDataUri) {
+        if (isDataUri && selectedTab != 1) {
+            selectedTab = 1
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        uploadError = null
+        isProcessing = true
+        scope.launch {
+            val result = ImageUploadHelper.processImageUriToDataUri(context, uri, preset)
+            isProcessing = false
+            result.onSuccess { dataUri ->
+                selectedTab = 1
+                onValueChange(dataUri)
+            }.onFailure {
+                uploadError = strings.imageUploadError
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (ContentSanitizer.isValidImageSource(value)) {
+            val previewModelData = remember(value) { ImageUploadHelper.toCoilModelData(value) }
+            val previewReq = remember(value, previewModelData, preset) {
+                ImageRequest.Builder(context)
+                    .data(previewModelData)
+                    .apply {
+                        if (ContentSanitizer.isDataImageUri(value)) {
+                            memoryCacheKey("data_${value.hashCode()}_${value.length}")
+                        }
+                    }
+                    .size(preset.maxWidth, preset.maxHeight)
+                    .precision(Precision.INEXACT)
+                    .crossfade(false)
+                    .build()
+            }
+            val previewModifier = when (preset) {
+                ImagePreset.POSTER -> Modifier
+                    .width(96.dp)
+                    .aspectRatio(2f / 3f)
+                    .align(Alignment.CenterHorizontally)
+                ImagePreset.BANNER -> Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+                ImagePreset.THUMBNAIL -> Modifier
+                    .fillMaxWidth()
+                    .height(95.dp)
+            }
+            AsyncImage(
+                model = previewReq,
+                contentDescription = label,
+                contentScale = ContentScale.Crop,
+                placeholder = StaticPosterPlaceholder,
+                error = StaticPosterPlaceholder,
+                onSuccess = { state ->
+                    onDimensionsMeasured?.invoke(state.result.drawable.intrinsicWidth)
+                },
+                modifier = previewModifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, GalaxyBorder, RoundedCornerShape(10.dp))
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = selectedTab == 0,
+                onClick = {
+                    selectedTab = 0
+                    uploadError = null
+                },
+                leadingIcon = {
+                    Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                label = { Text(strings.imageSourceLinkTab) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = NeonPurple,
+                    selectedLabelColor = StarlightWhite,
+                    selectedLeadingIconColor = StarlightWhite,
+                    containerColor = GalaxySurfaceVariant,
+                    labelColor = LavenderMuted,
+                    iconColor = SakuraPink
+                ),
+                modifier = Modifier.testTag("${testTagPrefix}_tab_url")
+            )
+            FilterChip(
+                selected = selectedTab == 1,
+                onClick = {
+                    selectedTab = 1
+                    uploadError = null
+                },
+                leadingIcon = {
+                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                label = { Text(strings.imageSourceUploadTab) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = NeonMagenta,
+                    selectedLabelColor = StarlightWhite,
+                    selectedLeadingIconColor = StarlightWhite,
+                    containerColor = GalaxySurfaceVariant,
+                    labelColor = LavenderMuted,
+                    iconColor = SakuraPink
+                ),
+                modifier = Modifier.testTag("${testTagPrefix}_tab_upload")
+            )
+        }
+
+        if (selectedTab == 0) {
+            OutlinedTextField(
+                value = if (isDataUri) "" else value,
+                onValueChange = {
+                    uploadError = null
+                    onValueChange(it)
+                },
+                label = { Text(label) },
+                trailingIcon = {
+                    if (!isDataUri && value.isNotBlank()) {
+                        IconButton(onClick = { onValueChange("") }) {
+                            Icon(Icons.Filled.Close, contentDescription = strings.clear, tint = LavenderMuted)
+                        }
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = GalaxySurfaceVariant.copy(alpha = 0.45f),
+                    unfocusedContainerColor = GalaxySurfaceVariant.copy(alpha = 0.25f),
+                    focusedBorderColor = NeonMagenta,
+                    unfocusedBorderColor = GalaxyBorder,
+                    focusedTextColor = StarlightWhite,
+                    unfocusedTextColor = StarlightWhite,
+                    focusedLabelColor = SakuraPink,
+                    unfocusedLabelColor = LavenderMuted,
+                    cursorColor = NeonMagenta
+                ),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${testTagPrefix}_url_input")
+            )
+            if (isDataUri) {
+                Text(
+                    text = "${strings.uploadedDeviceImageLabel} (~${ImageUploadHelper.estimateDataUriKb(value)} KB)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldSuccess
+                )
+            }
+            if (!optionalTip.isNullOrBlank()) {
+                Text(
+                    text = optionalTip,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LavenderMuted
+                )
+            }
+        } else {
+            if (isDataUri) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = EmeraldSuccess.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = EmeraldSuccess,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "${strings.uploadedDeviceImageLabel} (${ImageUploadHelper.estimateDataUriKb(value)} KB)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StarlightWhite,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { onValueChange("") },
+                            modifier = Modifier
+                                .size(30.dp)
+                                .testTag("${testTagPrefix}_clear_upload")
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = strings.clear,
+                                tint = LavenderMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            OutlinedButton(
+                enabled = !isProcessing,
+                onClick = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, NeonMagenta.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("${testTagPrefix}_pick_button")
+            ) {
+                if (isProcessing) {
+                    CircularProgressIndicator(
+                        color = NeonMagenta,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.processingImage, color = StarlightWhite)
+                } else {
+                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = SakuraPink)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isDataUri) strings.replaceImageFromDevice else strings.pickImageFromDevice,
+                        color = StarlightWhite
+                    )
+                }
+            }
+
+            Text(
+                text = strings.imageUploadAllUsersNote,
+                style = MaterialTheme.typography.labelSmall,
+                color = LavenderMuted
+            )
+        }
+
+        uploadError?.let { err ->
+            Text(
+                text = err,
+                style = MaterialTheme.typography.labelSmall,
+                color = CrimsonError
+            )
+        }
+    }
 }
 
 @Suppress("UNUSED_PARAMETER")

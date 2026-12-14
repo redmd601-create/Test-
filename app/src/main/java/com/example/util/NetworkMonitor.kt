@@ -24,11 +24,7 @@ class NetworkMonitor(context: Context) {
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
-    private val probeClient = OkHttpClient.Builder()
-        .connectTimeout(5000, TimeUnit.MILLISECONDS)
-        .readTimeout(5000, TimeUnit.MILLISECONDS)
-        .followRedirects(true)
-        .build()
+    private val probeClient = SharedHttpClients.probeClient
 
     @Volatile
     private var observedSlowConnection: Boolean = false
