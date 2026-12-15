@@ -1,0 +1,6 @@
+{
+  "name": "Anime Galaxy Network",
+  "description": "Mobile-first anime streaming Android app with Firebase Realtime Database, custom video player, offline downloads, and admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
